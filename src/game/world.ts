@@ -3450,3 +3450,93 @@ function buildDonkey(container: THREE.Group, x: number, z: number, yaw: number, 
     x, z, origX: x, origZ: z,
     phase: 0, speed: 1.2, soundCooldown: 0, fleeing: false, fleeTimer: 0
   };
+
+// Montaña - Track montañoso con nubes y atardecer
+function buildMountainTrack(container: THREE.Group, trackId: TrackId = 'mountana'): void {
+  const g = new THREE.Group();
+  g.position.set(0, 0, 0);
+  // Sky box for mountain environment
+  const skyColor = 0x87ceeb;
+  const groundColor = 0x228b22;
+  const fogColor = 0x9acd32;
+  // Create sky sphere
+  const sky = new THREE.Group();
+  const skyGeo = new THREE.SphereGeometry(500, 32, 32);
+  const skyMat = new THREE.MeshBasicMaterial({ color: skyColor, side: THREE.BackSide });
+  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+  sky.add(skyMesh);
+  // Add sun (yellow sphere)
+  const sun = new THREE.Mesh(
+    new THREE.SphereGeometry(20, 16, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffff00 })
+  );
+  sun.position.set(100, 80, 80);
+  sky.add(sun);
+  // Add clouds (white spheres)
+  const cloudCount = 10;
+  for (let i = 0; i < cloudCount; i++) {
+    const cloud = new THREE.Mesh(
+      new THREE.SphereGeometry(8 + Math.random() * 12, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, opacity: 0.8, transparent: true })
+    );
+    cloud.position.set(
+      (Math.random() - 0.5) * 150,
+      50 + Math.random() * 50,
+      (Math.random() - 0.5) * 150
+    );
+    cloud.scale.set(0.8 + Math.random() * 0.5, 0.8 + Math.random() * 0.5, 0.8 + Math.random() * 0.5);
+    sky.add(cloud);
+  }
+  g.add(sky);
+  // Mountain terrain
+  const mountainGroup = new THREE.Group();
+  mountainGroup.position.set(0, 20, 0);
+  // Create several mountains
+  const mountainCount = 5;
+  for (let i = 0; i < mountainCount; i++) {
+    const height = 30 + Math.random() * 50;
+    const mountain = new THREE.Group();
+    mountain.position.set(
+      (Math.random() - 0.5) * 100,
+      height / 2,
+      (Math.random() - 0.5) * 100
+    );
+    // Mountain body
+    const mountainBody = new THREE.Mesh(
+      new THREE.ConeGeometry(20 + Math.random() * 30, height, 12, 12),
+      new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.8 })
+    );
+    mountainBody.position.set(0, height / 2, 0);
+    mountain.add(mountainBody);
+    // Add some trees
+    const treeCount = 5 + Math.random() * 5;
+    for (let j = 0; j < treeCount; j++) {
+      const treeHeight = 10 + Math.random() * 15;
+      const tree = new THREE.Group();
+      tree.position.set(
+        (Math.random() - 0.5) * 30,
+        treeHeight / 2,
+        (Math.random() - 0.5) * 30
+    );
+    // Tree trunk
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 2, treeHeight, 8),
+      new THREE.MeshStandardMaterial({ color: 0x8b4513 })
+    );
+    trunk.position.set(0, treeHeight / 2, 0);
+    tree.add(trunk);
+    // Tree foliage
+    const foliage = new THREE.Mesh(
+      new THREE.SphereGeometry(3, 12, 12),
+      new THREE.MeshStandardMaterial({ color: 0x228b22 })
+    );
+    foliage.position.set(0, treeHeight, 0);
+    tree.add(foliage);
+    mountain.add(tree);
+    }
+    mountainGroup.add(mountain);
+  }
+  g.add(mountainGroup);
+  // Fog
+  container.fog = new THREE.FogExp2(fogColor, 0.02);
+  container.add(g);
