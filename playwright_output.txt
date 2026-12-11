@@ -1,0 +1,11 @@
+
+Running 2 tests using 1 worker
+
+[PLAYWRIGHT CONSOLE] debug: [vite] connecting...
+[PLAYWRIGHT CONSOLE] error: Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+[PLAYWRIGHT CONSOLE] debug: [vite] connected.
+  ✓  1 playwright-tests.spec.cjs:6:1 › página carga correctamente y capturar logs (208ms)
+DOM content exists: yes
+  ✓  2 playwright-tests.spec.cjs:26:1 › verificar que el juego responde (240ms)
+
+  2 passed (1.2s)

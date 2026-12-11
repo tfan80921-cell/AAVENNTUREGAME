@@ -186,6 +186,7 @@ export class KidsDrivingEngine {
     private pitch = 0; // rotación vertical
   private effectiveQuality: 'high' | 'performance' = 'high';
   private qualityProfile: QualityProfile = QUALITY_PROFILES.high;
+
   private maxParticles = 120;
 
   private textures: ReturnType<typeof createProceduralTextures>;
@@ -282,7 +283,7 @@ export class KidsDrivingEngine {
     this.effectiveQuality =
       this.isSoftwareGl || this.isMobile ? 'performance' : 'high';
     this.qualityProfile = QUALITY_PROFILES[this.effectiveQuality];
-    this.maxParticles = this.qualityProfile.maxParticles;
+    this.maxParticles = this.qualityProfile.maxParticles; // 128 particles max
 
     // Renderer configured per modern PBR + software WebGL standards
     this.renderer = new THREE.WebGLRenderer({
@@ -943,6 +944,7 @@ export class KidsDrivingEngine {
     if (next === this.effectiveQuality && mode !== 'auto') {
       // still notify UI
       this.callbacks.onQualityChange?.(mode);
+    console.log(`Quality mode changed to: ${mode} (effective: ${next})`);
       return;
     }
     this.effectiveQuality = next;
@@ -1642,8 +1644,6 @@ export class KidsDrivingEngine {
       wayuu_child: 1.4,    // Playing: slightly faster
       anteater: 0.8,   // Slow wanderer
     };
-      donkey: 1.1,     // Pack animal: slow-medium
-
     for (let i = 0; i < this.world.animatedAnimals.length; i++) {
       const a = this.world.animatedAnimals[i];
       const adx = this.pos.x - a.x;
@@ -1814,6 +1814,7 @@ export class KidsDrivingEngine {
           this.score += 1;
           this.sound.playCoin();
           this.spawnBurst(coin.x, coin.baseY, coin.z, 10);
+        console.log(`Score +1, total: ${this.score}`);
           this.callbacks.onScoreChange(this.score, 1, '+1 ⭐');
         }
       }
@@ -1944,7 +1945,6 @@ export class KidsDrivingEngine {
     if (this.timeOfDay >= this.dayDuration) {
       this.timeOfDay -= this.dayDuration;
     }
-    
     // Determinar si es día o noche basándose en la posición del sol
     // 0 = medianoche, 6 = amanecer, 12 = mediodía, 18 = atardecer, 24 = nuevo día
     const timeRatio = this.timeOfDay / this.dayDuration;

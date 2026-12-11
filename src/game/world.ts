@@ -3452,6 +3452,7 @@ function buildDonkey(container: THREE.Group, x: number, z: number, yaw: number, 
   };
 
 // Montaña - Track montañoso con nubes y atardecer
+}
 function buildMountainTrack(container: THREE.Group, trackId: TrackId = 'mountana'): void {
   const g = new THREE.Group();
   g.position.set(0, 0, 0);
@@ -3540,3 +3541,4 @@ function buildMountainTrack(container: THREE.Group, trackId: TrackId = 'mountana
   // Fog
   container.fog = new THREE.FogExp2(fogColor, 0.02);
   container.add(g);
+}

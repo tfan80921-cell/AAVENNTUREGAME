@@ -842,53 +842,5 @@ export default function App() {
         )}
       </div>
     </div>
-
-
-/* controles táctiles on-screen */
-<div
-  className="pointer-events-auto fixed bottom-0 left-0 right-0 z-10 flex items-end justify-between p-3 sm:p-6"
->
-  <div className="pointer-events-auto absolute bottom-0 left-0 right-0 sm:w-1/2 sm:top-1/2 -translate-y-1/2 flex flex-col items-center gap-2">
-    <div className="pointer-events-auto w-24 h-24 rounded-2xl bg-[rgba(241,245,249,0.9)] border-2 border-[#CBD5E1] shadow-[0_4px_14px_rgba(15,23,42,0.14)] flex items-center justify-center -rotate-6 sm:w-28 sm:h-28">
-      <span className="text-4xl" aria-hidden="true">🎮</span>
-      <span className="text-xs sm:text-base font-bold opacity-80">Joystick</span>
-    </div>
-    <div className="pointer-events-auto w-16 h-16 rounded-full bg-[rgba(241,245,249,0.9)] border-2 border-[#CBD5E1] shadow-[0_4px_14px_rgba(15,23,42,0.14)] sm:w-20 sm:h-20 absolute -bottom-4 -left-4 flex items-center justify-center text-[20px]">
-      <span>W</span>
-    </div>
-    <div className="pointer-events-auto w-16 h-16 rounded-full bg-[rgba(241,245,249,0.9)] border-2 border-[#CBD5E1] shadow-[0_4px_14px_rgba(15,23,42,0.14)] sm:w-20 sm:h-20 absolute bottom-4 right-4 flex items-center justify-center text-[20px]">
-      <span>S</span>
-    </div>
-    <div className="pointer-events-auto w-16 h-16 rounded-full bg-[rgba(241,245,249,0.9)] border-2 border-[#CBD5E1] shadow-[0_4px_14px_rgba(15,23,42,0.14)] sm:w-20 sm:h-20 absolute top-4 -left-4 flex items-center justify-center text-[20px]">
-      <span>A</span>
-    </div>
-    <div className="pointer-events-auto w-16 h-16 rounded-full bg-[rgba(241,245,249,0.9)] border-2 border-[#CBD5E1] shadow-[0_4px_14px_rgba(15,23,42,0.14)] sm:w-20 sm:h-20 absolute top-4 right-4 flex items-center justify-center text-[20px]">
-      <span>D</span>
-    </div>
-  </div>
-  <div className="pointer-events-auto flex flex-col items-end gap-2 sm:gap-3">
-    <button
-      type="button"
-      aria-label="Acelerar"
-      className="flex flex-col items-center justify-center w-14 h-16 sm:w-14 sm:h-16 rounded-2xl border-3 border-[#E2E8F0] font-extrabold text-white shadow-[0_6px_0_#14532D,0_10px_22px_rgba(15,23,42,0.22)] transition-transform duration-100 cursor-pointer select-none {        activeKeys.forward
-          ? 'bg-[#15803D] scale-95 translate-y-1'
-          : 'bg-[#16A34A] hover:bg-[#15803D]'"
-      >
-        <span className="text-3xl leading-none" aria-hidden="true">▲</span>
-        <span className="text-xs mt-0.5 tracking-tight">Acelerar</span>
-      </button>
-    <button
-      type="button"
-      aria-label="Frenar"
-      className="flex flex-col items-center justify-center w-14 h-16 sm:w-14 sm:h-16 rounded-2xl border-3 border-[#E2E8F0] font-extrabold text-white shadow-[0_6px_0_#9A3412,0_10px_22px_rgba(15,23,42,0.22)] transition-transform duration-100 cursor-pointer select-none {        activeKeys.backward
-          ? 'bg-[#C2410C] scale-95 translate-y-1'
-          : 'bg-[#EA580C] hover:bg-[#C2410C]'"
-      >
-        <span className="text-2xl leading-none" aria-hidden="true">▼</span>
-        <span className="text-[11px] mt-1 tracking-tight">Frenar</span>
-      </button>
-    </div>
-  </div>
-</div>
   );
 }
