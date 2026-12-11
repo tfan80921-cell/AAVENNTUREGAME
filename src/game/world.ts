@@ -1388,7 +1388,15 @@ export function buildWorld(
     container.add(flowerMesh);
 
     buildCountryFenceRing(container, boundaryRadius + 2.5, 0xb09878, 0xa18868);
-    buildHorizonHills(container, boundaryRadius + 26, treeTrunkMat, leafMats, rand);
+
+  // Leaf materials for horizon hills
+  const leafMats: THREE.Material[] = [
+    new THREE.MeshStandardMaterial({ color: 0x6b8e23, roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: 0x5c7a1e, roughness: 0.97 }),
+    new THREE.MeshStandardMaterial({ color: 0x4a6e18, roughness: 0.96 }),
+  ];
+
+  buildHorizonHills(container, boundaryRadius + 26, treeTrunkMat, leafMats, rand);
 
     // Flying Regional Birds of Pradera Verde: Valley Hawks & Song Bluebirds!
     for (let i = 0; i < 6; i++) {
