@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SoundEngine, VehicleType } from './audio';
-import { createProceduralTextures } from './textures';
+import { createProceduralTextures, enhanceTexturesWithKTX2 } from './textures';
+import { initKTX2Loader, disposeKTX2Loader } from './ktx2';
 import { buildCarModel, buildMotoModel, VehicleVisual } from './vehicles';
 import { buildWorld, TrackId } from './world';
 
@@ -327,6 +328,12 @@ export class KidsDrivingEngine {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createProceduralTextures(maxAniso, this.effectiveQuality);
     this.textures.ensureTrack(this.trackId);
+    // Optional KTX2: replace procedural albedos when public/textures/*.ktx2 exist
+    void initKTX2Loader(this.renderer)
+      .then(() => enhanceTexturesWithKTX2(this.textures, maxAniso, this.worldGroup))
+      .catch(() => {
+        /* transcoder optional — procedural stays active */
+      });
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
     this.world = buildWorld(this.worldGroup, this.textures, this.trackId);
@@ -1764,6 +1771,7 @@ export class KidsDrivingEngine {
     this.particleGeo.dispose();
     this.smokeGeo.dispose();
     this.textures.dispose();
+    disposeKTX2Loader();
     this.sound.dispose();
 
     this.scene.traverse((obj) => {

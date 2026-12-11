@@ -1,21 +1,22 @@
 import * as THREE from 'three';
+import { tryLoadKTX2 } from './ktx2';
 
 export type TextureQuality = 'high' | 'performance';
 
 export interface ProceduralTextures {
-  grass: THREE.CanvasTexture;
-  road: THREE.CanvasTexture;
-  ramp: THREE.CanvasTexture;
-  sky: THREE.CanvasTexture;
-  checker: THREE.CanvasTexture;
-  contactShadow: THREE.CanvasTexture;
-  desertSand: THREE.CanvasTexture;
-  guajiraRoad: THREE.CanvasTexture;
-  guajiraSky: THREE.CanvasTexture;
-  wayuuPattern: THREE.CanvasTexture;
-  coastalSand: THREE.CanvasTexture;
-  coastalRoad: THREE.CanvasTexture;
-  coastalSky: THREE.CanvasTexture;
+  grass: THREE.Texture;
+  road: THREE.Texture;
+  ramp: THREE.Texture;
+  sky: THREE.Texture;
+  checker: THREE.Texture;
+  contactShadow: THREE.Texture;
+  desertSand: THREE.Texture;
+  guajiraRoad: THREE.Texture;
+  guajiraSky: THREE.Texture;
+  wayuuPattern: THREE.Texture;
+  coastalSand: THREE.Texture;
+  coastalRoad: THREE.Texture;
+  coastalSky: THREE.Texture;
   dispose: () => void;
   ensureTrack: (track: 'pradera' | 'guajira' | 'costa') => void;
 }
@@ -49,7 +50,7 @@ function finalize(
   return tex;
 }
 
-function makeGrass(S: number, maxAniso: number): THREE.CanvasTexture {
+function makeGrass(S: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -98,7 +99,7 @@ function makeGrass(S: number, maxAniso: number): THREE.CanvasTexture {
   });
 }
 
-function makeRoad(S: number, maxAniso: number): THREE.CanvasTexture {
+function makeRoad(S: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -139,7 +140,7 @@ function makeRoad(S: number, maxAniso: number): THREE.CanvasTexture {
   });
 }
 
-function makeRamp(w: number, h: number, maxAniso: number): THREE.CanvasTexture {
+function makeRamp(w: number, h: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -170,7 +171,7 @@ function makeRamp(w: number, h: number, maxAniso: number): THREE.CanvasTexture {
   return finalize(new THREE.CanvasTexture(canvas), maxAniso);
 }
 
-function makeSky(h: number, stops: [number, string][]): THREE.CanvasTexture {
+function makeSky(h: number, stops: [number, string][]): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = h;
@@ -182,7 +183,7 @@ function makeSky(h: number, stops: [number, string][]): THREE.CanvasTexture {
   return finalize(new THREE.CanvasTexture(canvas), 1, { anisotropy: false, mips: false });
 }
 
-function makeChecker(w: number, h: number, maxAniso: number): THREE.CanvasTexture {
+function makeChecker(w: number, h: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -197,7 +198,7 @@ function makeChecker(w: number, h: number, maxAniso: number): THREE.CanvasTextur
   return finalize(new THREE.CanvasTexture(canvas), maxAniso);
 }
 
-function makeContactShadow(S: number): THREE.CanvasTexture {
+function makeContactShadow(S: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -212,7 +213,7 @@ function makeContactShadow(S: number): THREE.CanvasTexture {
   return finalize(new THREE.CanvasTexture(canvas), 1, { anisotropy: false, mips: false });
 }
 
-function makeDesertSand(S: number, maxAniso: number): THREE.CanvasTexture {
+function makeDesertSand(S: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -250,7 +251,7 @@ function makeDesertSand(S: number, maxAniso: number): THREE.CanvasTexture {
   });
 }
 
-function makeGuajiraRoad(S: number, maxAniso: number): THREE.CanvasTexture {
+function makeGuajiraRoad(S: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -289,7 +290,7 @@ function makeGuajiraRoad(S: number, maxAniso: number): THREE.CanvasTexture {
   });
 }
 
-function makeWayuuPattern(S: number, maxAniso: number): THREE.CanvasTexture {
+function makeWayuuPattern(S: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -330,7 +331,7 @@ function makeWayuuPattern(S: number, maxAniso: number): THREE.CanvasTexture {
   });
 }
 
-function makeCoastalSand(S: number, maxAniso: number): THREE.CanvasTexture {
+function makeCoastalSand(S: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -352,7 +353,7 @@ function makeCoastalSand(S: number, maxAniso: number): THREE.CanvasTexture {
   });
 }
 
-function makeCoastalRoad(S: number, maxAniso: number): THREE.CanvasTexture {
+function makeCoastalRoad(S: number, maxAniso: number): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -416,13 +417,13 @@ export function createProceduralTextures(
   const contactShadow = makeContactShadow(shadowS);
 
   // Lazy track packs
-  let desertSand: THREE.CanvasTexture | null = null;
-  let guajiraRoad: THREE.CanvasTexture | null = null;
-  let guajiraSky: THREE.CanvasTexture | null = null;
-  let wayuuPattern: THREE.CanvasTexture | null = null;
-  let coastalSand: THREE.CanvasTexture | null = null;
-  let coastalRoad: THREE.CanvasTexture | null = null;
-  let coastalSky: THREE.CanvasTexture | null = null;
+  let desertSand: THREE.Texture | null = null;
+  let guajiraRoad: THREE.Texture | null = null;
+  let guajiraSky: THREE.Texture | null = null;
+  let wayuuPattern: THREE.Texture | null = null;
+  let coastalSand: THREE.Texture | null = null;
+  let coastalRoad: THREE.Texture | null = null;
+  let coastalSky: THREE.Texture | null = null;
 
   const ensureGuajira = () => {
     if (!desertSand) desertSand = makeDesertSand(S, maxAnisotropy);
@@ -510,4 +511,77 @@ export function createProceduralTextures(
       coastalSky?.dispose();
     },
   };
+}
+
+
+/**
+ * Optionally replace procedural albedos with pre-baked KTX2 from /public/textures.
+ * Call after initKTX2Loader(renderer). Safe no-op if files are absent.
+ */
+
+/**
+ * Optionally replace procedural albedos with pre-baked KTX2 from /public/textures.
+ * Call after initKTX2Loader(renderer). If `root` is given, rebinds material.map
+ * that still point at the old procedural texture (world already built).
+ */
+export async function enhanceTexturesWithKTX2(
+  textures: ProceduralTextures,
+  maxAnisotropy: number,
+  root?: THREE.Object3D
+): Promise<void> {
+  const jobs: {
+    key: 'grass' | 'road' | 'desertSand' | 'guajiraRoad' | 'coastalSand' | 'coastalRoad' | 'wayuuPattern';
+    name: string;
+    repeat?: [number, number];
+    wrapT?: THREE.Wrapping;
+  }[] = [
+    { key: 'grass', name: 'grass', repeat: [36, 36] },
+    { key: 'road', name: 'road', wrapT: THREE.RepeatWrapping },
+    { key: 'desertSand', name: 'desertSand', repeat: [34, 34] },
+    { key: 'guajiraRoad', name: 'guajiraRoad', wrapT: THREE.RepeatWrapping },
+    { key: 'coastalSand', name: 'coastalSand', repeat: [34, 34] },
+    { key: 'coastalRoad', name: 'coastalRoad', wrapT: THREE.RepeatWrapping },
+    { key: 'wayuuPattern', name: 'wayuuPattern' },
+  ];
+
+  const rebind = (prev: THREE.Texture, next: THREE.Texture) => {
+    if (!root) return;
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (!mat || !('map' in mat)) continue;
+        const std = mat as THREE.MeshStandardMaterial;
+        if (std.map === prev) {
+          std.map = next;
+          std.needsUpdate = true;
+        }
+      }
+    });
+  };
+
+  await Promise.all(
+    jobs.map(async (job) => {
+      const tex = await tryLoadKTX2(job.name, {
+        anisotropy: maxAnisotropy,
+        repeat: job.repeat,
+        wrapS: job.repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping,
+        wrapT: job.wrapT ?? (job.repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping),
+        colorSpace: THREE.SRGBColorSpace,
+      });
+      if (!tex) return;
+
+      const prev = (textures as unknown as Record<string, THREE.Texture>)[job.key];
+      rebind(prev, tex);
+      if (prev && prev !== tex) prev.dispose();
+
+      Object.defineProperty(textures, job.key, {
+        value: tex,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
+    })
+  );
 }

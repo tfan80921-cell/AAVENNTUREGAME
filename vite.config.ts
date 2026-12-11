@@ -9,6 +9,38 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+
+      {
+        name: 'copy-basis-transcoder',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const srcDir = path.resolve(__dirname, 'node_modules/three/examples/jsm/libs/basis');
+          const distDir = path.resolve(__dirname, 'dist/basis');
+          if (fs.existsSync(srcDir)) {
+            fs.mkdirSync(distDir, {recursive: true});
+            for (const f of ['basis_transcoder.js', 'basis_transcoder.wasm']) {
+              const from = path.join(srcDir, f);
+              if (fs.existsSync(from)) fs.copyFileSync(from, path.join(distDir, f));
+            }
+          }
+        },
+      },
+      {
+        name: 'serve-basis-transcoder-dev',
+        configureServer(server) {
+          const srcDir = path.resolve(__dirname, 'node_modules/three/examples/jsm/libs/basis');
+          server.middlewares.use('/basis', (req, res, next) => {
+            const name = (req.url || '').replace(/\?.*$/, '').replace(/^\//, '');
+            if (!name || name.includes('..')) return next();
+            const file = path.join(srcDir, name);
+            if (!fs.existsSync(file)) return next();
+            if (name.endsWith('.wasm')) res.setHeader('Content-Type', 'application/wasm');
+            else if (name.endsWith('.js')) res.setHeader('Content-Type', 'application/javascript');
+            fs.createReadStream(file).pipe(res);
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
