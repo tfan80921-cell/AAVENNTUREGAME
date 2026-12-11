@@ -201,6 +201,14 @@ export class KidsDrivingEngine {
   private lastReportedGear = '';
   private weatherMode: WeatherMode = 'clear';
 
+  // Nivel y progresión
+  private level = 1;
+  private experience = 0;
+  private experienceToNextLevel = 100; // XP necesario para subir de nivel
+  private starsCollected = 0;
+  private coinsCollected = 0;
+  private stuntsCompleted = 0;
+
   // Nitro / Turbo temporary speed burst state
   private nitroActiveTimer = 0;
   private nitroCooldownTimer = 0;
@@ -1687,6 +1695,44 @@ export class KidsDrivingEngine {
         this.callbacks.onScoreChange(this.score, 5, '+5 🌈 ¡Súper!');
       }
     }
+  }
+
+  // Métodos públicos para sistema de puntuación y progresión
+  addStar(): void {
+    this.starsCollected++;
+    this.experience += 10;
+    this.score += 10;
+    if (this.experience >= this.experienceToNextLevel) {
+      this.levelUp();
+    }
+    this.callbacks.onScoreChange(this.score, 10, '+10 ⭐');
+  }
+
+  addCoin(): void {
+    this.coinsCollected++;
+    this.experience += 5;
+    this.score += 5;
+    if (this.experience >= this.experienceToNextLevel) {
+      this.levelUp();
+    }
+    this.callbacks.onScoreChange(this.score, 5, '+5 🪙');
+  }
+
+  addStunt(points: number): void {
+    this.stuntsCompleted++;
+    this.experience += points;
+    this.score += points;
+    if (this.experience >= this.experienceToNextLevel) {
+      this.levelUp();
+    }
+    this.callbacks.onScoreChange(this.score, points, `+${points} 🤸`);
+  }
+
+  private levelUp(): void {
+    this.level++;
+    this.experience -= this.experienceToNextLevel;
+    this.experienceToNextLevel = Math.floor(this.experienceToNextLevel * 1.5); // Próxima requiere más XP
+    this.callbacks.onLevelUp(this.level);
   }
 
   private updateParticles(dt: number): void {
