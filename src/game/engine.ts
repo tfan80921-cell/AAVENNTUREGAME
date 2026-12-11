@@ -34,6 +34,7 @@ export interface GameCallbacks {
   onTrackChange?: (track: TrackId) => void;
   onNitroChange?: (status: NitroStatus) => void;
   onQualityChange?: (mode: QualityMode) => void;
+  onLevelUp?: (level: number) => void;
 }
 
 /** CPU-side data for one instanced spark (no per-particle Mesh). */
