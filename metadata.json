@@ -1,0 +1,6 @@
+{
+  "name": "Aventura sobre Ruedas",
+  "description": "Juego 3D amigable y colorido para niños donde pueden manejar un carro o una moto, saltar rampas y recoger estrellas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
