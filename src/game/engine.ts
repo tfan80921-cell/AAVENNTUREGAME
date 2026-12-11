@@ -1235,6 +1235,7 @@ export class KidsDrivingEngine {
       8,
       Math.floor(snowCount * this.qualityProfile.weatherDensity)
     );
+    this.snowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
     for (let i = 0; i < snowCount; i++) {
       const ox = (Math.random() - 0.5) * 110;
@@ -1275,6 +1276,7 @@ export class KidsDrivingEngine {
       8,
       Math.floor(bubbleCount * this.qualityProfile.weatherDensity)
     );
+    this.bubbleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
     const pastelPalette = [0x9ad8eb, 0xe8b4d9, 0xb8e6c1, 0xf2dc9b, 0xc7b8f0];
     const tmpCol = new THREE.Color();
