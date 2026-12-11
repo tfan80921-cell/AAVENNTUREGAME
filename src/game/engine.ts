@@ -181,7 +181,7 @@ export class KidsDrivingEngine {
   private motoVisual: VehicleVisual;
   private vehicleContainer: THREE.Group;
 
-  private trackId: TrackId = 'pradera';
+  private trackId: TrackId = 'guajira';
   private activeVehicle: VehicleType = 'car';
   private steerMode: SteerMode = 'auto';
   private autoLaneOffset = 0;
@@ -1418,6 +1418,19 @@ export class KidsDrivingEngine {
     }
 
     // Grazing head nods, tail swishes, proximity sounds & road-crossing animal fleeing reactions!
+    // Per-kind movement speeds for more fluid/natural animation
+    const kindSpeeds = {
+      cow: 1.1,      // Grazing animals: slow
+      goat: 1.3,     // Mountain animals: medium
+      flamingo: 0.9, // Wading birds: slow
+      iguana: 0.7,   // Reptile: very slow
+      chicken: 1.6,  // Scratching: fast
+      horse: 1.8,    // Running: fast
+      wayuu_woman: 1.0,  // Walking: normal
+      wayuu_child: 1.4,    // Playing: slightly faster
+      anteater: 0.8,   // Slow wanderer
+    };
+
     for (let i = 0; i < this.world.animatedAnimals.length; i++) {
       const a = this.world.animatedAnimals[i];
       const adx = this.pos.x - a.x;
@@ -1456,10 +1469,12 @@ export class KidsDrivingEngine {
           a.fleeing = false;
         }
       } else {
-        a.x += (a.origX - a.x) * dt * 1.5;
-        a.z += (a.origZ - a.z) * dt * 1.5;
+        // Use kind-specific speed for smoother, varied movement
+        const speed = kindSpeeds[a.kind] || 1.5;
+        a.x += (a.origX - a.x) * dt * speed;
+        a.z += (a.origZ - a.z) * dt * speed;
         a.group.position.set(a.x, 0, a.z);
-        a.headPivot.rotation.x = Math.sin(elapsed * a.speed + a.phase) * 0.16;
+        a.headPivot.rotation.x = Math.sin(elapsed * a.speed * speed + a.phase) * 0.16;
         a.headPivot.rotation.y = Math.sin(elapsed * a.speed * 0.55 + a.phase) * 0.14;
       }
       a.tailPivot.rotation.z = Math.sin(elapsed * a.speed * 2.2 + a.phase) * 0.24;

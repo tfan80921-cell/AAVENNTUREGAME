@@ -1913,8 +1913,8 @@ function buildWayuuWoman(
     z,
     origX: x,
     origZ: z,
-    phase: 0,
-    speed: 1.2,
+    phase: Math.random() * Math.PI * 2,  // Random phase offset so they don't sync
+    speed: 1.2 + Math.random() * 0.3,     // Slight speed variation per person
     soundCooldown: 0,
     fleeing: false,
     fleeTimer: 0,
@@ -1969,21 +1969,21 @@ function buildWayuuChild(
   g.add(tailPivot);
 
   container.add(g);
-  return {
-    kind: 'wayuu_woman',
-    group: g,
-    headPivot,
-    tailPivot,
-    x,
-    z,
-    origX: x,
-    origZ: z,
-    phase: 0,
-    speed: 1.6,
-    soundCooldown: 0,
-    fleeing: false,
-    fleeTimer: 0,
-  };
+    return {
+      kind: 'wayuu_child',
+      group: g,
+      headPivot,
+      tailPivot,
+      x,
+      z,
+      origX: x,
+      origZ: z,
+      phase: Math.random() * Math.PI * 2,  // Random phase offset so they don't sync
+      speed: 1.4 + Math.random() * 0.3,   // Slight speed variation per child
+      soundCooldown: 0,
+      fleeing: false,
+      fleeTimer: 0,
+    };
 }
 
 // Traditional Yotojoro Wooden Desert Corral
