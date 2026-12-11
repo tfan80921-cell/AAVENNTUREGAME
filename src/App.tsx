@@ -6,6 +6,7 @@ import {
   WeatherMode,
   TrackId,
   NitroStatus,
+  QualityMode,
 } from './game/engine';
 import { VehicleType } from './game/audio';
 
@@ -34,6 +35,7 @@ export default function App() {
   const [nitro, setNitro] = useState<NitroStatus>({ active: false, ready: true, progress: 1 });
   const [soundOn, setSoundOn] = useState(true);
   const [musicOn, setMusicOn] = useState(true);
+  const [quality, setQuality] = useState<QualityMode>('auto');
   const [popup, setPopup] = useState<ScorePopup | null>(null);
   const [activeKeys, setActiveKeys] = useState<ControlState>({
     forward: false,
@@ -208,6 +210,27 @@ export default function App() {
     [showQuickToast]
   );
 
+  const handleToggleQuality = useCallback(
+    (e?: React.MouseEvent<HTMLButtonElement>) => {
+      e?.currentTarget.blur();
+      setQuality((prev) => {
+        // Cycle: auto → performance → high → auto
+        const next: QualityMode =
+          prev === 'auto' ? 'performance' : prev === 'performance' ? 'high' : 'auto';
+        engineRef.current?.setQualityMode(next);
+        showQuickToast(
+          next === 'performance'
+            ? '⚡ ¡Modo rendimiento!'
+            : next === 'high'
+              ? '✨ ¡Calidad alta!'
+              : '🤖 ¡Calidad automática!'
+        );
+        return next;
+      });
+    },
+    [showQuickToast]
+  );
+
   // Mount Three.js engine once inside isolated container
   useEffect(() => {
     const container = mountRef.current;
@@ -228,8 +251,11 @@ export default function App() {
       onGearChange: (g) => setGear(g),
       onTrackChange: (t) => setTrack(t),
       onNitroChange: (status) => setNitro(status),
+      onQualityChange: (mode) => setQuality(mode),
     });
     engineRef.current = engine;
+    // Sync UI with auto-detected quality (mobile/software → performance)
+    setQuality(engine.getQualityMode());
 
     const focusGame = () => {
       try {
@@ -331,6 +357,9 @@ export default function App() {
       } else if (e.code === 'KeyV' || k === 'v') {
         e.preventDefault();
         handleCycleWeather();
+      } else if (e.code === 'KeyQ' || k === 'q') {
+        e.preventDefault();
+        handleToggleQuality();
       }
     };
 
@@ -386,6 +415,7 @@ export default function App() {
     handleToggleSound,
     handleToggleSteerMode,
     handleCycleWeather,
+    handleToggleQuality,
   ]);
 
   // Multi-touch friendly pointer helper for on-screen buttons
@@ -517,8 +547,30 @@ export default function App() {
             </div>
           </div>
 
-          {/* Top-Right: Weather, Auto-Curve Mode, Reset Position, Music & Sound */}
+          {/* Top-Right: Quality, Weather, Auto-Curve Mode, Reset Position, Music & Sound */}
           <div className="pointer-events-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={(e) => handleToggleQuality(e)}
+              aria-pressed={quality === 'performance'}
+              title="Calidad gráfica: Auto / Rendimiento / Alta (Tecla Q)"
+              className={`flex items-center gap-1.5 rounded-2xl font-extrabold text-sm sm:text-base px-3 sm:px-3.5 py-2.5 whitespace-nowrap transition-transform duration-150 cursor-pointer active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] ${
+                quality === 'performance'
+                  ? 'bg-[#F59E0B] hover:bg-[#D97706] text-white shadow-[0_4px_0_#B45309,0_6px_16px_rgba(15,23,42,0.16)]'
+                  : quality === 'high'
+                    ? 'bg-[#6366F1] hover:bg-[#4F46E5] text-white shadow-[0_4px_0_#3730A3,0_6px_16px_rgba(15,23,42,0.16)]'
+                    : 'bg-[rgba(241,245,249,0.95)] hover:bg-[#F8FAFC] text-[#334155] shadow-[0_4px_0_#94A3B8,0_6px_14px_rgba(15,23,42,0.14)]'
+              }`}
+            >
+              <span className="text-lg leading-none" aria-hidden="true">
+                {quality === 'performance' ? '⚡' : quality === 'high' ? '✨' : '🤖'}
+              </span>
+              <span className="hidden md:inline">
+                {quality === 'performance' ? 'Rápido' : quality === 'high' ? 'Alta' : 'Auto'}
+              </span>
+              <span className="hidden lg:inline text-xs font-bold opacity-80">(Q)</span>
+            </button>
+
             <button
               type="button"
               onClick={(e) => handleCycleWeather(e)}

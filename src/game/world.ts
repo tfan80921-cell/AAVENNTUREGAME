@@ -1,6 +1,23 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from './textures';
 
+
+/** Shared low-cost materials for InstancedMesh props (no maps, Lambert). */
+function makeInstancedColorMat(
+  color = 0xffffff,
+  opts: { roughness?: number; metalness?: number; flat?: boolean; basic?: boolean } = {}
+): THREE.Material {
+  if (opts.basic) {
+    return new THREE.MeshBasicMaterial({ color });
+  }
+  // Lambert is much cheaper than Standard for hundreds of instances
+  return new THREE.MeshLambertMaterial({
+    color,
+    flatShading: opts.flat ?? false,
+  });
+}
+
+
 export type TrackId = 'pradera' | 'guajira' | 'costa';
 
 export interface RampDef {
@@ -19,13 +36,16 @@ export interface ObstacleDef {
 }
 
 export interface CoinItem {
-  mesh: THREE.Group;
+  /** Index into WorldData.coinMesh InstancedMesh */
+  index: number;
   x: number;
   baseY: number;
   z: number;
   collected: boolean;
   respawnTimer: number;
   phase: number;
+  /** Current display scale (0..1 for pop-in) */
+  scale: number;
 }
 
 export interface ArchItem {
@@ -44,7 +64,8 @@ export interface CloudItem {
 }
 
 export interface BalloonItem {
-  mesh: THREE.Group;
+  /** Index into WorldData.balloonMesh InstancedMesh */
+  index: number;
   x: number;
   baseY: number;
   z: number;
@@ -53,6 +74,9 @@ export interface BalloonItem {
   collected: boolean;
   respawnTimer: number;
   phase: number;
+  scale: number;
+  /** Base scale (super balloons larger) */
+  baseScale: number;
 }
 
 export interface AnimatedAnimal {
@@ -112,7 +136,11 @@ export interface WorldData {
   ramps: RampDef[];
   obstacles: ObstacleDef[];
   coins: CoinItem[];
+  /** Single draw-call golden star-coins */
+  coinMesh: THREE.InstancedMesh;
   balloons: BalloonItem[];
+  /** Single draw-call balloons */
+  balloonMesh: THREE.InstancedMesh;
   arches: ArchItem[];
   clouds: CloudItem[];
   windmillBlades: THREE.Group | null;
@@ -379,101 +407,75 @@ export function buildWorld(
     arches.push({ x: -24, z: -14, yaw: Math.PI * 0.3, radius: 5.8, cooldown: 0 });
   }
 
-  // 7. Spinning Golden Star-Coins
+  // 7. Spinning Golden Star-Coins (InstancedMesh — 1 draw call)
   const coins: CoinItem[] = [];
-  const coinGoldMat = new THREE.MeshStandardMaterial({
-    color: 0xd4a428,
-    roughness: 0.52,
-    metalness: 0.35,
-  });
-  const coinInnerMat = new THREE.MeshStandardMaterial({
-    color: 0xe3c266,
-    roughness: 0.55,
-    metalness: 0.25,
-  });
+  const coinPositions: { x: number; y: number; z: number; phase: number }[] = [];
 
-  const addCoin = (x: number, y: number, z: number, phase: number) => {
-    const g = new THREE.Group();
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.16, 10, 24), coinGoldMat);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.2, 20), coinGoldMat);
-    disc.rotation.x = Math.PI / 2;
-    const starCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), coinInnerMat);
-    starCore.scale.set(1, 1, 0.45);
-    g.add(rim, disc, starCore);
-    g.position.set(x, y, z);
-    container.add(g);
-    coins.push({ mesh: g, x, baseY: y, z, collected: false, respawnTimer: 0, phase });
+  const queueCoin = (x: number, y: number, z: number, phase: number) => {
+    coinPositions.push({ x, y, z, phase });
   };
 
   for (let i = 0; i < 20; i++) {
     const t = (0.14 + i * 0.044) % 1;
     const pt = trackCurve.getPointAt(t);
-    addCoin(pt.x, 1.55, pt.z, i * 0.6);
+    queueCoin(pt.x, 1.55, pt.z, i * 0.6);
   }
   for (let i = 0; i < ramps.length; i++) {
     const r = ramps[i];
     const fx = Math.sin(r.yaw);
     const fz = Math.cos(r.yaw);
-    addCoin(r.x + fx * (r.length * 0.42), r.height + 1.9, r.z + fz * (r.length * 0.42), i * 1.1);
-    addCoin(r.x + fx * (r.length * 0.88), r.height + 2.4, r.z + fz * (r.length * 0.88), i * 1.1 + 0.5);
+    queueCoin(r.x + fx * (r.length * 0.42), r.height + 1.9, r.z + fz * (r.length * 0.42), i * 1.1);
+    queueCoin(r.x + fx * (r.length * 0.88), r.height + 2.4, r.z + fz * (r.length * 0.88), i * 1.1 + 0.5);
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    addCoin(4 + Math.cos(a) * 14, 1.55, -22 + Math.sin(a) * 14, i * 0.8);
+    queueCoin(4 + Math.cos(a) * 14, 1.55, -22 + Math.sin(a) * 14, i * 0.8);
   }
 
-  // 7b. Floating Colorful Balloons over Ramp Jump Arcs
+  // Shared star geometry: outer rim disc + inner octahedron star (merged via group baked into instances as single octahedron star for perf)
+  const coinGeo = new THREE.OctahedronGeometry(0.95, 0);
+  // Coins: single shared Standard material (few instances, OK to keep slight metal)
+  const coinMat = new THREE.MeshStandardMaterial({
+    color: 0xd4a428,
+    roughness: 0.55,
+    metalness: 0.3,
+    emissive: 0x5a3a08,
+    emissiveIntensity: 0.12,
+    envMapIntensity: 0.15,
+  });
+  const coinMesh = new THREE.InstancedMesh(coinGeo, coinMat, coinPositions.length);
+  coinMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  coinMesh.castShadow = true;
+  coinMesh.frustumCulled = false;
+  const _coinDummy = new THREE.Object3D();
+  for (let i = 0; i < coinPositions.length; i++) {
+    const c = coinPositions[i];
+    _coinDummy.position.set(c.x, c.y, c.z);
+    _coinDummy.scale.setScalar(1);
+    _coinDummy.rotation.set(0, c.phase, 0);
+    _coinDummy.updateMatrix();
+    coinMesh.setMatrixAt(i, _coinDummy.matrix);
+    coins.push({
+      index: i,
+      x: c.x,
+      baseY: c.y,
+      z: c.z,
+      collected: false,
+      respawnTimer: 0,
+      phase: c.phase,
+      scale: 1,
+    });
+  }
+  coinMesh.instanceMatrix.needsUpdate = true;
+  container.add(coinMesh);
+
+  // 7b. Floating Colorful Balloons (InstancedMesh — 1 draw call)
   const balloons: BalloonItem[] = [];
   const balloonColors = [0xe64956, 0x2a96d6, 0xeba823, 0x8d57cf, 0x45ab4e, 0xe66fa3];
-  const balloonBandMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65, metalness: 0.04 });
-  const balloonGoldBandMat = new THREE.MeshStandardMaterial({ color: 0xf2c94c, roughness: 0.45, metalness: 0.25 });
-  const stringMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
+  const balloonDefs: { x: number; y: number; z: number; color: number; points: number; phase: number }[] = [];
 
-  const addBalloon = (x: number, y: number, z: number, color: number, points: number, phase: number) => {
-    const g = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color,
-      roughness: 0.46,
-      metalness: 0.06,
-    });
-    const isSuper = points >= 5;
-
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(isSuper ? 1.28 : 1.12, 18, 14), bodyMat);
-    bulb.scale.set(0.96, 1.18, 0.96);
-    bulb.castShadow = true;
-    g.add(bulb);
-
-    const band = new THREE.Mesh(
-      new THREE.TorusGeometry(isSuper ? 1.22 : 1.07, 0.085, 8, 24),
-      isSuper ? balloonGoldBandMat : balloonBandMat
-    );
-    band.rotation.x = Math.PI / 2;
-    band.position.y = 0.05;
-    g.add(band);
-
-    const neck = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.34, 12), bodyMat);
-    neck.position.y = isSuper ? -1.48 : -1.3;
-    g.add(neck);
-
-    const knot = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.045, 6, 12), bodyMat);
-    knot.rotation.x = Math.PI / 2;
-    knot.position.y = isSuper ? -1.62 : -1.44;
-    g.add(knot);
-
-    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 1.65, 6), stringMat);
-    cord.position.y = isSuper ? -2.42 : -2.24;
-    g.add(cord);
-
-    const charm = new THREE.Mesh(
-      new THREE.OctahedronGeometry(isSuper ? 0.26 : 0.18, 0),
-      isSuper ? balloonGoldBandMat : balloonBandMat
-    );
-    charm.position.y = isSuper ? -3.26 : -3.08;
-    g.add(charm);
-
-    g.position.set(x, y, z);
-    container.add(g);
-    balloons.push({ mesh: g, x, baseY: y, z, points, color, collected: false, respawnTimer: 0, phase });
+  const queueBalloon = (x: number, y: number, z: number, color: number, points: number, phase: number) => {
+    balloonDefs.push({ x, y, z, color, points, phase });
   };
 
   for (let i = 0; i < ramps.length; i++) {
@@ -488,14 +490,51 @@ export function buildWorld(
       { distMult: 1.18, side: 0.0, heightAdd: 3.9, pts: 5 },
       { distMult: 1.62, side: 1.1, heightAdd: 3.25, pts: 3 },
     ];
-    arcDefs.forEach((def, idx) => {
+    arcDefs.forEach((def, bidx) => {
       const bx = r.x + fx * (r.length * def.distMult) + rx * def.side;
       const bz = r.z + fz * (r.length * def.distMult) + rz * def.side;
       const by = r.height + def.heightAdd;
-      const color = balloonColors[(i * 3 + idx) % balloonColors.length];
-      addBalloon(bx, by, bz, color, def.pts, i * 1.4 + idx * 1.1);
+      const color = balloonColors[(i * 3 + bidx) % balloonColors.length];
+      queueBalloon(bx, by, bz, color, def.pts, i * 1.4 + bidx * 1.1);
     });
   }
+
+  const balloonGeo = new THREE.SphereGeometry(1.12, 14, 12);
+  // White base + instanceColor (no unique materials / maps per balloon)
+  const balloonMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const balloonMesh = new THREE.InstancedMesh(balloonGeo, balloonMat, Math.max(1, balloonDefs.length));
+  balloonMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  balloonMesh.castShadow = true;
+  balloonMesh.frustumCulled = false;
+  const _balDummy = new THREE.Object3D();
+  const _balCol = new THREE.Color();
+  for (let i = 0; i < balloonDefs.length; i++) {
+    const b = balloonDefs[i];
+    const baseScale = b.points >= 5 ? 1.18 : 1.0;
+    _balDummy.position.set(b.x, b.y, b.z);
+    _balDummy.scale.set(0.96 * baseScale, 1.18 * baseScale, 0.96 * baseScale);
+    _balDummy.rotation.set(0, 0, 0);
+    _balDummy.updateMatrix();
+    balloonMesh.setMatrixAt(i, _balDummy.matrix);
+    _balCol.setHex(b.color);
+    balloonMesh.setColorAt(i, _balCol);
+    balloons.push({
+      index: i,
+      x: b.x,
+      baseY: b.y,
+      z: b.z,
+      points: b.points,
+      color: b.color,
+      collected: false,
+      respawnTimer: 0,
+      phase: b.phase,
+      scale: 1,
+      baseScale,
+    });
+  }
+  balloonMesh.instanceMatrix.needsUpdate = true;
+  if (balloonMesh.instanceColor) balloonMesh.instanceColor.needsUpdate = true;
+  container.add(balloonMesh);
 
   const obstacles: ObstacleDef[] = [];
   const animatedAnimals: AnimatedAnimal[] = [];
@@ -867,14 +906,35 @@ export function buildWorld(
       );
     }
 
-    // Tall Cardón Cacti & Prickly Pear Cacti
-    const cactusMat1 = new THREE.MeshStandardMaterial({ color: 0x3b7a44, roughness: 0.88 });
-    const cactusMat2 = new THREE.MeshStandardMaterial({ color: 0x4c8b4e, roughness: 0.88 });
-    const fruitMat = new THREE.MeshStandardMaterial({ color: 0xd1525a, roughness: 0.7 });
-
+    // Cardón cacti by type — InstancedMesh (column + arms)
+    const cactusMat1 = makeInstancedColorMat(0x3b7a44);
+    const cactusMat2 = makeInstancedColorMat(0x4c8b4e);
+    const fruitMat = makeInstancedColorMat(0xd1525a);
+    const maxCacti = 42;
+    const cactusBodyMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.55, 0.65, 4.2, 8),
+      cactusMat1,
+      maxCacti
+    );
+    const cactusArmMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.28, 0.32, 1.6, 6),
+      cactusMat2,
+      maxCacti * 2
+    );
+    const cactusFruitMesh = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.22, 6, 6),
+      fruitMat,
+      maxCacti * 2
+    );
+    cactusBodyMesh.castShadow = true;
+    cactusArmMesh.castShadow = true;
+    cactusBodyMesh.count = 0;
+    cactusArmMesh.count = 0;
+    cactusFruitMesh.count = 0;
+    const _cactusDummy = new THREE.Object3D();
     let cactiPlaced = 0;
     let attempts = 0;
-    while (cactiPlaced < 42 && attempts < 600) {
+    while (cactiPlaced < maxCacti && attempts < 600) {
       attempts++;
       const angle = rand() * Math.PI * 2;
       const rad = 12 + rand() * (boundaryRadius - 18);
@@ -883,18 +943,33 @@ export function buildWorld(
       if (!isClearForProp(x, z, 4.6)) continue;
 
       const sc = 0.85 + rand() * 0.55;
-      buildCardonCactus(
-        container,
-        x,
-        z,
-        sc,
-        rand() * Math.PI * 2,
-        cactiPlaced % 2 === 0 ? cactusMat1 : cactusMat2,
-        fruitMat,
-        textures.contactShadow
-      );
+      const yaw = rand() * Math.PI * 2;
+      _cactusDummy.position.set(x, 2.1 * sc, z);
+      _cactusDummy.scale.set(sc, sc, sc);
+      _cactusDummy.rotation.set(0, yaw, 0);
+      _cactusDummy.updateMatrix();
+      cactusBodyMesh.setMatrixAt(cactusBodyMesh.count++, _cactusDummy.matrix);
+
+      // Two arms
+      for (const side of [-1, 1]) {
+        _cactusDummy.position.set(x + side * 0.7 * sc, 2.8 * sc, z);
+        _cactusDummy.scale.set(sc, sc * 0.7, sc);
+        _cactusDummy.rotation.set(0, yaw, side * 0.9);
+        _cactusDummy.updateMatrix();
+        cactusArmMesh.setMatrixAt(cactusArmMesh.count++, _cactusDummy.matrix);
+        _cactusDummy.position.set(x + side * 1.1 * sc, 3.5 * sc, z);
+        _cactusDummy.scale.set(sc, sc, sc);
+        _cactusDummy.rotation.set(0, 0, 0);
+        _cactusDummy.updateMatrix();
+        cactusFruitMesh.setMatrixAt(cactusFruitMesh.count++, _cactusDummy.matrix);
+      }
       obstacles.push({ x, z, radius: 1.25 * sc });
       cactiPlaced++;
+    }
+    for (const m of [cactusBodyMesh, cactusArmMesh, cactusFruitMesh]) {
+      m.instanceMatrix.needsUpdate = true;
+      m.computeBoundingSphere();
+      container.add(m);
     }
 
     // Iconic Wind-Bent Divi-Divi Trees
@@ -1006,11 +1081,28 @@ export function buildWorld(
     seaRing.position.y = 0.02;
     container.add(seaRing);
 
-    const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x85603e, roughness: 0.9 });
-    const palmLeafMat = new THREE.MeshStandardMaterial({ color: 0x3b8c42, roughness: 0.85, side: THREE.DoubleSide });
+    // Palms by type — InstancedMesh (trunk + frond cone)
+    const palmTrunkMat = makeInstancedColorMat(0x85603e);
+    const palmLeafMat = makeInstancedColorMat(0x3b8c42);
+    const maxPalms = 46;
+    const palmTrunkMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.22, 0.38, 5.2, 8),
+      palmTrunkMat,
+      maxPalms
+    );
+    const palmFrondMesh = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1.8, 2.4, 6),
+      palmLeafMat,
+      maxPalms * 5
+    );
+    palmTrunkMesh.castShadow = true;
+    palmFrondMesh.castShadow = true;
+    palmTrunkMesh.count = 0;
+    palmFrondMesh.count = 0;
+    const _palmDummy = new THREE.Object3D();
     let palms = 0;
     let attempts = 0;
-    while (palms < 46 && attempts < 550) {
+    while (palms < maxPalms && attempts < 550) {
       attempts++;
       const angle = rand() * Math.PI * 2;
       const rad = 12 + rand() * (boundaryRadius - 17);
@@ -1018,10 +1110,29 @@ export function buildWorld(
       const z = Math.sin(angle) * rad;
       if (!isClearForProp(x, z, 5.0)) continue;
       const sc = 0.85 + rand() * 0.45;
-      buildPalmTree(container, x, z, sc, rand() * Math.PI * 2, palmTrunkMat, palmLeafMat, textures.contactShadow);
+      const yaw = rand() * Math.PI * 2;
+      _palmDummy.position.set(x, 2.6 * sc, z);
+      _palmDummy.scale.set(sc, sc, sc);
+      _palmDummy.rotation.set(0.08, yaw, 0.04);
+      _palmDummy.updateMatrix();
+      palmTrunkMesh.setMatrixAt(palmTrunkMesh.count++, _palmDummy.matrix);
+      for (let f = 0; f < 5; f++) {
+        const fy = 5.2 * sc;
+        const a = (f / 5) * Math.PI * 2 + yaw;
+        _palmDummy.position.set(x + Math.cos(a) * 0.3 * sc, fy, z + Math.sin(a) * 0.3 * sc);
+        _palmDummy.scale.set(sc * 0.9, sc * 0.85, sc * 0.9);
+        _palmDummy.rotation.set(0.55, a, 0);
+        _palmDummy.updateMatrix();
+        palmFrondMesh.setMatrixAt(palmFrondMesh.count++, _palmDummy.matrix);
+      }
       obstacles.push({ x, z, radius: 1.35 * sc });
       palms++;
     }
+    palmTrunkMesh.instanceMatrix.needsUpdate = true;
+    palmFrondMesh.instanceMatrix.needsUpdate = true;
+    palmTrunkMesh.computeBoundingSphere();
+    palmFrondMesh.computeBoundingSphere();
+    container.add(palmTrunkMesh, palmFrondMesh);
 
     // Colorful Beach Umbrellas
     const umbColors = [0xe05257, 0x2b8ec4, 0xeba823, 0x2ca07a];
@@ -1068,11 +1179,60 @@ export function buildWorld(
     buildPond(container, -36, 18, 9.5, 0x2d7d99, 0x98a4b0);
     obstacles.push({ x: -36, z: 18, radius: 9.8 });
 
-    const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.94 });
-    const leafColors = [0x2d6a2e, 0x3b7d3b, 0x4a8c44, 0x245e3d, 0x467f58];
-    const leafMats = leafColors.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, metalness: 0.0 })
+    // Trees by type — InstancedMesh (trunk + foliage per species)
+    // Shared trunk mat; foliage uses white + instanceColor for variety (no texture maps)
+    const treeTrunkMat = makeInstancedColorMat(0x6b4423);
+    const pineLeafMat = makeInstancedColorMat(0xffffff); // colored per-instance
+    const roundLeafMat = makeInstancedColorMat(0xffffff);
+
+    const maxPines = 32;
+    const maxRound = 32;
+    const pineTrunkMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.42, 0.68, 2.8, 8),
+      treeTrunkMat,
+      maxPines
     );
+    const pineLeafMesh = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(2.4, 3.6, 8),
+      pineLeafMat,
+      maxPines * 3
+    );
+    const roundTrunkMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.45, 0.72, 3.4, 8),
+      treeTrunkMat,
+      maxRound
+    );
+    const roundLeafMesh = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(2.1, 10, 8),
+      roundLeafMat,
+      maxRound * 3
+    );
+    for (const m of [pineTrunkMesh, pineLeafMesh, roundTrunkMesh, roundLeafMesh]) {
+      m.castShadow = true;
+      m.frustumCulled = true;
+      m.count = 0;
+    }
+
+    const _propDummy = new THREE.Object3D();
+    const _instColor = new THREE.Color();
+    const placeInstance = (
+      mesh: THREE.InstancedMesh,
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy: number,
+      sz: number,
+      ry: number
+    ) => {
+      if (mesh.count >= mesh.instanceMatrix.count) return;
+      _propDummy.position.set(x, y, z);
+      _propDummy.scale.set(sx, sy, sz);
+      _propDummy.rotation.set(0, ry, 0);
+      _propDummy.updateMatrix();
+      mesh.setMatrixAt(mesh.count, _propDummy.matrix);
+      mesh.count++;
+    };
 
     let treesPlaced = 0;
     let attempts = 0;
@@ -1085,16 +1245,62 @@ export function buildWorld(
       if (!isClearForProp(x, z, 5.2)) continue;
 
       const scale = 0.85 + rand() * 0.5;
+      const yaw = rand() * Math.PI * 2;
       const isPine = rand() > 0.48;
-      const mat = leafMats[Math.floor(rand() * leafMats.length)];
-      buildStylizedTree(container, x, z, scale, isPine, treeTrunkMat, mat, textures.contactShadow);
+
+      if (isPine) {
+        if (pineTrunkMesh.count >= maxPines) continue;
+        placeInstance(pineTrunkMesh, x, 1.4 * scale, z, scale, scale, scale, yaw);
+        const pinePalette = [0x2d6a2e, 0x3b7d3b, 0x245e3d, 0x467f58];
+        const leafHex = pinePalette[treesPlaced % pinePalette.length];
+        _instColor.setHex(leafHex);
+        for (const [yy, sxy, sy] of [
+          [3.8, 1, 1],
+          [5.8, 0.78, 0.85],
+          [7.5, 0.55, 0.7],
+        ] as const) {
+          const idx = pineLeafMesh.count;
+          placeInstance(pineLeafMesh, x, yy * scale, z, scale * sxy, scale * sy, scale * sxy, yaw);
+          pineLeafMesh.setColorAt(idx, _instColor);
+        }
+      } else {
+        if (roundTrunkMesh.count >= maxRound) continue;
+        placeInstance(roundTrunkMesh, x, 1.7 * scale, z, scale, scale, scale, yaw);
+        const roundPalette = [0x3b7d3b, 0x4a8c44, 0x2d6a2e, 0x467f58];
+        const leafHex = roundPalette[treesPlaced % roundPalette.length];
+        _instColor.setHex(leafHex);
+        for (const [xx, yy, zz, sc] of [
+          [0, 4.7, 0, 1],
+          [-1.2, 3.9, 0.4, 0.7],
+          [1.15, 4.0, -0.4, 0.65],
+        ] as const) {
+          const idx = roundLeafMesh.count;
+          placeInstance(
+            roundLeafMesh,
+            x + xx * scale,
+            yy * scale,
+            z + zz * scale,
+            scale * sc,
+            scale * sc * 0.95,
+            scale * sc,
+            yaw
+          );
+          roundLeafMesh.setColorAt(idx, _instColor);
+        }
+      }
       obstacles.push({ x, z, radius: 1.55 * scale });
       treesPlaced++;
+    }
+    for (const m of [pineTrunkMesh, pineLeafMesh, roundTrunkMesh, roundLeafMesh]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+      container.add(m);
     }
 
     const bushCount = 110;
     const bushGeo = new THREE.DodecahedronGeometry(0.95, 1);
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0 });
+    const bushMat = makeInstancedColorMat(0xffffff);
     const bushMesh = new THREE.InstancedMesh(bushGeo, bushMat, bushCount);
     bushMesh.castShadow = true;
     bushMesh.receiveShadow = true;
@@ -1264,7 +1470,9 @@ export function buildWorld(
     ramps,
     obstacles,
     coins,
+    coinMesh,
     balloons,
+    balloonMesh,
     arches,
     clouds,
     windmillBlades,

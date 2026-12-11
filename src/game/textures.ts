@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export type TextureQuality = 'high' | 'performance';
+
 export interface ProceduralTextures {
   grass: THREE.CanvasTexture;
   road: THREE.CanvasTexture;
@@ -15,261 +17,286 @@ export interface ProceduralTextures {
   coastalRoad: THREE.CanvasTexture;
   coastalSky: THREE.CanvasTexture;
   dispose: () => void;
+  ensureTrack: (track: 'pradera' | 'guajira' | 'costa') => void;
 }
 
-export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
-  // 1. Deep, lush, matte forest-meadow grass texture (zero glare)
-  const grassCanvas = document.createElement('canvas');
-  grassCanvas.width = 512;
-  grassCanvas.height = 512;
-  const gCtx = grassCanvas.getContext('2d')!;
-  gCtx.fillStyle = '#387634';
-  gCtx.fillRect(0, 0, 512, 512);
+function sizeFor(quality: TextureQuality, base: number): number {
+  if (quality === 'performance') return Math.max(64, base >> 1);
+  return base;
+}
 
-  for (let i = 0; i < 190; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const r = 18 + Math.random() * 48;
-    gCtx.fillStyle = Math.random() > 0.5 ? 'rgba(72, 134, 62, 0.28)' : 'rgba(40, 92, 38, 0.28)';
-    gCtx.beginPath();
-    gCtx.arc(x, y, r, 0, Math.PI * 2);
-    gCtx.fill();
+function finalize(
+  tex: THREE.CanvasTexture,
+  maxAnisotropy: number,
+  opts: {
+    wrapS?: THREE.Wrapping;
+    wrapT?: THREE.Wrapping;
+    repeat?: [number, number];
+    anisotropy?: boolean;
+    mips?: boolean;
+  } = {}
+): THREE.CanvasTexture {
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = opts.wrapS ?? THREE.ClampToEdgeWrapping;
+  tex.wrapT = opts.wrapT ?? THREE.ClampToEdgeWrapping;
+  if (opts.repeat) tex.repeat.set(opts.repeat[0], opts.repeat[1]);
+  const useMips = opts.mips !== false;
+  tex.generateMipmaps = useMips;
+  tex.minFilter = useMips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  if (opts.anisotropy !== false) tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeGrass(S: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#387634';
+  ctx.fillRect(0, 0, S, S);
+  const scale = S / 512;
+  const blobs = Math.floor(190 * scale * scale);
+  for (let i = 0; i < blobs; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const r = (18 + Math.random() * 48) * scale;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(72, 134, 62, 0.28)' : 'rgba(40, 92, 38, 0.28)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
-  gCtx.lineWidth = 2;
-  for (let i = 0; i < 520; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    gCtx.strokeStyle = Math.random() > 0.45 ? 'rgba(44, 102, 42, 0.55)' : 'rgba(84, 146, 72, 0.45)';
-    gCtx.beginPath();
-    gCtx.moveTo(x, y);
-    gCtx.lineTo(x + (Math.random() - 0.5) * 6, y - 5 - Math.random() * 6);
-    gCtx.stroke();
+  ctx.lineWidth = Math.max(1, 2 * scale);
+  const strokes = Math.floor(520 * scale * scale);
+  for (let i = 0; i < strokes; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    ctx.strokeStyle = Math.random() > 0.45 ? 'rgba(44, 102, 42, 0.55)' : 'rgba(84, 146, 72, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (Math.random() - 0.5) * 6 * scale, y - (5 + Math.random() * 6) * scale);
+    ctx.stroke();
   }
-  for (let i = 0; i < 18; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    gCtx.fillStyle = '#D2D6C8';
-    gCtx.beginPath();
-    gCtx.arc(x, y, 2.2, 0, Math.PI * 2);
-    gCtx.fill();
-    gCtx.fillStyle = '#C9A438';
-    gCtx.beginPath();
-    gCtx.arc(x, y, 1.1, 0, Math.PI * 2);
-    gCtx.fill();
+  const dots = Math.floor(18 * scale);
+  for (let i = 0; i < dots; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    ctx.fillStyle = '#D2D6C8';
+    ctx.beginPath();
+    ctx.arc(x, y, 2.2 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#C9A438';
+    ctx.beginPath();
+    ctx.arc(x, y, 1.1 * scale, 0, Math.PI * 2);
+    ctx.fill();
   }
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    repeat: [36, 36],
+  });
+}
 
-  const grass = new THREE.CanvasTexture(grassCanvas);
-  grass.colorSpace = THREE.SRGBColorSpace;
-  grass.wrapS = THREE.RepeatWrapping;
-  grass.wrapT = THREE.RepeatWrapping;
-  grass.repeat.set(36, 36);
-  grass.anisotropy = maxAnisotropy;
-
-  // 2. Realistic dark asphalt road with white dashed center line & kerbs
-  const roadCanvas = document.createElement('canvas');
-  roadCanvas.width = 512;
-  roadCanvas.height = 512;
-  const rCtx = roadCanvas.getContext('2d')!;
-  rCtx.fillStyle = '#2b2f35';
-  rCtx.fillRect(0, 0, 512, 512);
-
-  for (let i = 0; i < 2800; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
+function makeRoad(S: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#2b2f35';
+  ctx.fillRect(0, 0, S, S);
+  const scale = S / 512;
+  const noise = Math.floor(2800 * scale * scale);
+  for (let i = 0; i < noise; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
     const b = 32 + Math.floor(Math.random() * 26);
-    rCtx.fillStyle = `rgba(${b}, ${b + 4}, ${b + 8}, 0.28)`;
-    rCtx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = `rgba(${b}, ${b + 4}, ${b + 8}, 0.28)`;
+    ctx.fillRect(x, y, Math.max(1, 2 * scale), Math.max(1, 2 * scale));
   }
-
-  const stripeH = 64;
-  for (let y = 0; y < 512; y += stripeH) {
+  const stripeH = Math.max(16, Math.floor(64 * scale));
+  const kerbW = Math.max(8, Math.floor(24 * scale));
+  for (let y = 0; y < S; y += stripeH) {
     const even = (y / stripeH) % 2 === 0;
-    rCtx.fillStyle = even ? '#B84E42' : '#D1CBC1';
-    rCtx.fillRect(0, y, 24, stripeH);
-    rCtx.fillRect(512 - 24, y, 24, stripeH);
+    ctx.fillStyle = even ? '#B84E42' : '#D1CBC1';
+    ctx.fillRect(0, y, kerbW, stripeH);
+    ctx.fillRect(S - kerbW, y, kerbW, stripeH);
   }
-  rCtx.fillStyle = '#E2E8F0';
-  rCtx.fillRect(30, 0, 6, 512);
-  rCtx.fillRect(512 - 36, 0, 6, 512);
-
-  // Crisp white dashed center line
-  rCtx.fillStyle = '#F8FAFC';
-  for (let y = 16; y < 512; y += 96) {
-    rCtx.fillRect(256 - 6, y, 12, 48);
+  const edge = Math.max(2, Math.floor(6 * scale));
+  ctx.fillStyle = '#E2E8F0';
+  ctx.fillRect(kerbW + 2, 0, edge, S);
+  ctx.fillRect(S - kerbW - edge - 2, 0, edge, S);
+  ctx.fillStyle = '#F8FAFC';
+  const dashH = Math.max(12, Math.floor(48 * scale));
+  const dashGap = Math.max(24, Math.floor(96 * scale));
+  const dashW = Math.max(4, Math.floor(12 * scale));
+  for (let y = Math.floor(16 * scale); y < S; y += dashGap) {
+    ctx.fillRect(S / 2 - dashW / 2, y, dashW, dashH);
   }
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso, {
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.RepeatWrapping,
+  });
+}
 
-  const road = new THREE.CanvasTexture(roadCanvas);
-  road.colorSpace = THREE.SRGBColorSpace;
-  road.wrapS = THREE.ClampToEdgeWrapping;
-  road.wrapT = THREE.RepeatWrapping;
-  road.anisotropy = maxAnisotropy;
-
-  // 3. Muted warm earth-orange & sage ramp chevrons
-  const rampCanvas = document.createElement('canvas');
-  rampCanvas.width = 256;
-  rampCanvas.height = 512;
-  const rpCtx = rampCanvas.getContext('2d')!;
-  const grad = rpCtx.createLinearGradient(0, 512, 0, 0);
+function makeRamp(w: number, h: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, h, 0, 0);
   grad.addColorStop(0, '#B96824');
   grad.addColorStop(0.5, '#C49A30');
   grad.addColorStop(1, '#BA4D4D');
-  rpCtx.fillStyle = grad;
-  rpCtx.fillRect(0, 0, 256, 512);
-
-  rpCtx.strokeStyle = '#D9E0E6';
-  rpCtx.lineWidth = 22;
-  rpCtx.lineCap = 'round';
-  rpCtx.lineJoin = 'round';
-  for (let y = 90; y <= 450; y += 110) {
-    rpCtx.beginPath();
-    rpCtx.moveTo(46, y + 40);
-    rpCtx.lineTo(128, y - 20);
-    rpCtx.lineTo(210, y + 40);
-    rpCtx.stroke();
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#D9E0E6';
+  ctx.lineWidth = Math.max(8, 22 * (w / 256));
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const sy = h / 512;
+  const sx = w / 256;
+  for (let y = 90 * sy; y <= 450 * sy; y += 110 * sy) {
+    ctx.beginPath();
+    ctx.moveTo(46 * sx, y + 40 * sy);
+    ctx.lineTo(128 * sx, y - 20 * sy);
+    ctx.lineTo(210 * sx, y + 40 * sy);
+    ctx.stroke();
   }
-  rpCtx.fillStyle = '#CBD5E1';
-  rpCtx.fillRect(0, 0, 14, 512);
-  rpCtx.fillRect(242, 0, 14, 512);
+  const side = Math.max(4, Math.floor(14 * sx));
+  ctx.fillStyle = '#CBD5E1';
+  ctx.fillRect(0, 0, side, h);
+  ctx.fillRect(w - side, 0, side, h);
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso);
+}
 
-  const ramp = new THREE.CanvasTexture(rampCanvas);
-  ramp.colorSpace = THREE.SRGBColorSpace;
-  ramp.anisotropy = maxAnisotropy;
+function makeSky(h: number, stops: [number, string][]): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  for (const [t, c] of stops) grad.addColorStop(t, c);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, h);
+  return finalize(new THREE.CanvasTexture(canvas), 1, { anisotropy: false, mips: false });
+}
 
-  // 4. Calm overcast-sage sky dome (Pradera)
-  const skyCanvas = document.createElement('canvas');
-  skyCanvas.width = 64;
-  skyCanvas.height = 512;
-  const sCtx = skyCanvas.getContext('2d')!;
-  const skyGrad = sCtx.createLinearGradient(0, 0, 0, 512);
-  skyGrad.addColorStop(0, '#3C6E91');
-  skyGrad.addColorStop(0.36, '#5D8FA8');
-  skyGrad.addColorStop(0.52, '#7AA595');
-  skyGrad.addColorStop(0.62, '#5F8C60');
-  skyGrad.addColorStop(1, '#366835');
-  sCtx.fillStyle = skyGrad;
-  sCtx.fillRect(0, 0, 64, 512);
-
-  const sky = new THREE.CanvasTexture(skyCanvas);
-  sky.colorSpace = THREE.SRGBColorSpace;
-
-  // 5. Matte checkered banner
-  const checkerCanvas = document.createElement('canvas');
-  checkerCanvas.width = 512;
-  checkerCanvas.height = 128;
-  const cCtx = checkerCanvas.getContext('2d')!;
-  const sq = 32;
-  for (let y = 0; y < 128; y += sq) {
-    for (let x = 0; x < 512; x += sq) {
-      cCtx.fillStyle = (x / sq + y / sq) % 2 === 0 ? '#CFD5DC' : '#1E293B';
-      cCtx.fillRect(x, y, sq, sq);
+function makeChecker(w: number, h: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const sq = Math.max(16, Math.floor(32 * (w / 512)));
+  for (let y = 0; y < h; y += sq) {
+    for (let x = 0; x < w; x += sq) {
+      ctx.fillStyle = (x / sq + y / sq) % 2 === 0 ? '#CFD5DC' : '#1E293B';
+      ctx.fillRect(x, y, sq, sq);
     }
   }
-  const checker = new THREE.CanvasTexture(checkerCanvas);
-  checker.colorSpace = THREE.SRGBColorSpace;
-  checker.anisotropy = maxAnisotropy;
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso);
+}
 
-  // 6. Rich crisp contact shadow
-  const shadowCanvas = document.createElement('canvas');
-  shadowCanvas.width = 128;
-  shadowCanvas.height = 128;
-  const shCtx = shadowCanvas.getContext('2d')!;
-  const shGrad = shCtx.createRadialGradient(64, 64, 10, 64, 64, 60);
-  shGrad.addColorStop(0, 'rgba(8, 16, 10, 0.86)');
-  shGrad.addColorStop(0.58, 'rgba(8, 16, 10, 0.44)');
-  shGrad.addColorStop(1, 'rgba(8, 16, 10, 0)');
-  shCtx.fillStyle = shGrad;
-  shCtx.fillRect(0, 0, 128, 128);
-  const contactShadow = new THREE.CanvasTexture(shadowCanvas);
+function makeContactShadow(S: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  const mid = S / 2;
+  const grad = ctx.createRadialGradient(mid, mid, S * 0.08, mid, mid, S * 0.47);
+  grad.addColorStop(0, 'rgba(8, 16, 10, 0.86)');
+  grad.addColorStop(0.58, 'rgba(8, 16, 10, 0.44)');
+  grad.addColorStop(1, 'rgba(8, 16, 10, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, S, S);
+  return finalize(new THREE.CanvasTexture(canvas), 1, { anisotropy: false, mips: false });
+}
 
-  // 7. La Guajira Warm Matte Desert Sand & Clay Texture (zero glare)
-  const sandCanvas = document.createElement('canvas');
-  sandCanvas.width = 512;
-  sandCanvas.height = 512;
-  const sdCtx = sandCanvas.getContext('2d')!;
-  sdCtx.fillStyle = '#B88752';
-  sdCtx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 160; i++) {
-    sdCtx.fillStyle = Math.random() > 0.5 ? 'rgba(198, 148, 92, 0.34)' : 'rgba(154, 104, 58, 0.28)';
-    sdCtx.beginPath();
-    sdCtx.arc(Math.random() * 512, Math.random() * 512, 16 + Math.random() * 44, 0, Math.PI * 2);
-    sdCtx.fill();
+function makeDesertSand(S: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#B88752';
+  ctx.fillRect(0, 0, S, S);
+  const scale = S / 512;
+  const blobs = Math.floor(160 * scale * scale);
+  for (let i = 0; i < blobs; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(198, 148, 92, 0.34)' : 'rgba(154, 104, 58, 0.28)';
+    ctx.beginPath();
+    ctx.arc(Math.random() * S, Math.random() * S, (16 + Math.random() * 44) * scale, 0, Math.PI * 2);
+    ctx.fill();
   }
-  sdCtx.strokeStyle = 'rgba(136, 90, 48, 0.22)';
-  sdCtx.lineWidth = 3;
-  for (let y = 14; y < 512; y += 28) {
-    sdCtx.beginPath();
-    sdCtx.moveTo(0, y);
-    for (let x = 0; x <= 512; x += 64) {
-      sdCtx.lineTo(x, y + Math.sin(x * 0.03 + y) * 5);
+  ctx.strokeStyle = 'rgba(136, 90, 48, 0.22)';
+  ctx.lineWidth = Math.max(1, 3 * scale);
+  const step = Math.max(14, Math.floor(28 * scale));
+  for (let y = step / 2; y < S; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= S; x += Math.max(32, S / 8)) {
+      ctx.lineTo(x, y + Math.sin(x * 0.03 + y) * 5 * scale);
     }
-    sdCtx.stroke();
+    ctx.stroke();
   }
-  for (let i = 0; i < 420; i++) {
-    sdCtx.fillStyle = Math.random() > 0.5 ? 'rgba(120, 74, 42, 0.35)' : 'rgba(218, 182, 134, 0.35)';
-    sdCtx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
+  const grains = Math.floor(420 * scale * scale);
+  for (let i = 0; i < grains; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(120, 74, 42, 0.35)' : 'rgba(218, 182, 134, 0.35)';
+    ctx.fillRect(Math.random() * S, Math.random() * S, Math.max(1, 3 * scale), Math.max(1, 2 * scale));
   }
-  const desertSand = new THREE.CanvasTexture(sandCanvas);
-  desertSand.colorSpace = THREE.SRGBColorSpace;
-  desertSand.wrapS = THREE.RepeatWrapping;
-  desertSand.wrapT = THREE.RepeatWrapping;
-  desertSand.repeat.set(34, 34);
-  desertSand.anisotropy = maxAnisotropy;
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    repeat: [34, 34],
+  });
+}
 
-  // 8. La Guajira Sandstone Road with Wayuu Kanasü Geometric Borders
-  const gRoadCanvas = document.createElement('canvas');
-  gRoadCanvas.width = 512;
-  gRoadCanvas.height = 512;
-  const grCtx = gRoadCanvas.getContext('2d')!;
-  grCtx.fillStyle = '#6B4938';
-  grCtx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 1800; i++) {
+function makeGuajiraRoad(S: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#6B4938';
+  ctx.fillRect(0, 0, S, S);
+  const scale = S / 512;
+  const noise = Math.floor(1800 * scale * scale);
+  for (let i = 0; i < noise; i++) {
     const v = 78 + Math.floor(Math.random() * 34);
-    grCtx.fillStyle = `rgba(${v + 24}, ${v}, ${v - 16}, 0.26)`;
-    grCtx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
+    ctx.fillStyle = `rgba(${v + 24}, ${v}, ${v - 16}, 0.26)`;
+    ctx.fillRect(Math.random() * S, Math.random() * S, Math.max(1, 3 * scale), Math.max(1, 2 * scale));
   }
-  const wayuuEdgeColors = ['#B83B3B', '#D69E2E', '#2A8C82', '#DFD6C5'];
-  for (let y = 0; y < 512; y += 32) {
-    const col = wayuuEdgeColors[(y / 32) % wayuuEdgeColors.length];
-    grCtx.fillStyle = col;
-    grCtx.fillRect(0, y, 28, 32);
-    grCtx.fillRect(512 - 28, y, 28, 32);
+  const bandH = Math.max(12, Math.floor(32 * scale));
+  const bandW = Math.max(10, Math.floor(28 * scale));
+  const colors = ['#B83B3B', '#D69E2E', '#2A8C82', '#DFD6C5'];
+  for (let y = 0; y < S; y += bandH) {
+    ctx.fillStyle = colors[Math.floor(y / bandH) % colors.length];
+    ctx.fillRect(0, y, bandW, bandH);
+    ctx.fillRect(S - bandW, y, bandW, bandH);
   }
-  grCtx.fillStyle = '#DFD6C5';
-  grCtx.fillRect(32, 0, 6, 512);
-  grCtx.fillRect(512 - 38, 0, 6, 512);
-  grCtx.fillStyle = '#D9A74A';
-  for (let y = 24; y < 512; y += 128) {
-    grCtx.fillRect(256 - 7, y, 14, 72);
+  const edge = Math.max(2, Math.floor(6 * scale));
+  ctx.fillStyle = '#DFD6C5';
+  ctx.fillRect(bandW + 2, 0, edge, S);
+  ctx.fillRect(S - bandW - edge - 2, 0, edge, S);
+  ctx.fillStyle = '#D9A74A';
+  const dashH = Math.max(16, Math.floor(72 * scale));
+  const dashGap = Math.max(32, Math.floor(128 * scale));
+  const dashW = Math.max(4, Math.floor(14 * scale));
+  for (let y = Math.floor(24 * scale); y < S; y += dashGap) {
+    ctx.fillRect(S / 2 - dashW / 2, y, dashW, dashH);
   }
-  const guajiraRoad = new THREE.CanvasTexture(gRoadCanvas);
-  guajiraRoad.colorSpace = THREE.SRGBColorSpace;
-  guajiraRoad.wrapS = THREE.ClampToEdgeWrapping;
-  guajiraRoad.wrapT = THREE.RepeatWrapping;
-  guajiraRoad.anisotropy = maxAnisotropy;
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso, {
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.RepeatWrapping,
+  });
+}
 
-  // 9. La Guajira Sky Dome (Vibrant Caribbean Azure to Warm Golden Hour Sunset)
-  const gSkyCanvas = document.createElement('canvas');
-  gSkyCanvas.width = 64;
-  gSkyCanvas.height = 512;
-  const gsCtx = gSkyCanvas.getContext('2d')!;
-  const gsGrad = gsCtx.createLinearGradient(0, 0, 0, 512);
-  gsGrad.addColorStop(0, '#1d7da8');
-  gsGrad.addColorStop(0.32, '#48a4c2');
-  gsGrad.addColorStop(0.5, '#e8b059');
-  gsGrad.addColorStop(0.64, '#f28c38');
-  gsGrad.addColorStop(1, '#a65328');
-  gsCtx.fillStyle = gsGrad;
-  gsCtx.fillRect(0, 0, 64, 512);
-  const guajiraSky = new THREE.CanvasTexture(gSkyCanvas);
-  guajiraSky.colorSpace = THREE.SRGBColorSpace;
-
-  // 10. Authentic Woven Wayuu Kanasü Pattern (for mochilas, chinchorros & arches)
-  const wayuuCanvas = document.createElement('canvas');
-  wayuuCanvas.width = 256;
-  wayuuCanvas.height = 256;
-  const wCtx = wayuuCanvas.getContext('2d')!;
-  wCtx.fillStyle = '#E0D6C4';
-  wCtx.fillRect(0, 0, 256, 256);
+function makeWayuuPattern(S: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#E0D6C4';
+  ctx.fillRect(0, 0, S, S);
+  const scale = S / 256;
   const stripes = [
     { y: 0, h: 36, c: '#B83939' },
     { y: 36, h: 20, c: '#D69E2E' },
@@ -282,85 +309,154 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     { y: 232, h: 24, c: '#B84A6A' },
   ];
   for (const st of stripes) {
-    wCtx.fillStyle = st.c;
-    wCtx.fillRect(0, st.y, 256, st.h);
+    ctx.fillStyle = st.c;
+    ctx.fillRect(0, st.y * scale, S, st.h * scale);
   }
-  wCtx.fillStyle = '#1E293B';
-  for (let y = 18; y < 256; y += 64) {
-    for (let x = 16; x < 256; x += 32) {
-      wCtx.beginPath();
-      wCtx.moveTo(x, y - 10);
-      wCtx.lineTo(x + 12, y);
-      wCtx.lineTo(x, y + 10);
-      wCtx.lineTo(x - 12, y);
-      wCtx.closePath();
-      wCtx.fill();
+  ctx.fillStyle = '#1E293B';
+  for (let y = 18 * scale; y < S; y += 64 * scale) {
+    for (let x = 16 * scale; x < S; x += 32 * scale) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 10 * scale);
+      ctx.lineTo(x + 12 * scale, y);
+      ctx.lineTo(x, y + 10 * scale);
+      ctx.lineTo(x - 12 * scale, y);
+      ctx.closePath();
+      ctx.fill();
     }
   }
-  const wayuuPattern = new THREE.CanvasTexture(wayuuCanvas);
-  wayuuPattern.colorSpace = THREE.SRGBColorSpace;
-  wayuuPattern.wrapS = THREE.RepeatWrapping;
-  wayuuPattern.wrapT = THREE.RepeatWrapping;
-  wayuuPattern.anisotropy = maxAnisotropy;
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+  });
+}
 
-  // 11. Costa Palmeras Textures (Warm Beach Sand, Coastal Road, Ocean Sky)
-  const cSandCanvas = document.createElement('canvas');
-  cSandCanvas.width = 512;
-  cSandCanvas.height = 512;
-  const csCtx = cSandCanvas.getContext('2d')!;
-  csCtx.fillStyle = '#C4AD74';
-  csCtx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 160; i++) {
-    csCtx.fillStyle = Math.random() > 0.5 ? 'rgba(212, 190, 134, 0.35)' : 'rgba(170, 148, 96, 0.28)';
-    csCtx.beginPath();
-    csCtx.arc(Math.random() * 512, Math.random() * 512, 18 + Math.random() * 40, 0, Math.PI * 2);
-    csCtx.fill();
+function makeCoastalSand(S: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#C4AD74';
+  ctx.fillRect(0, 0, S, S);
+  const scale = S / 512;
+  const blobs = Math.floor(160 * scale * scale);
+  for (let i = 0; i < blobs; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(212, 190, 134, 0.35)' : 'rgba(170, 148, 96, 0.28)';
+    ctx.beginPath();
+    ctx.arc(Math.random() * S, Math.random() * S, (18 + Math.random() * 40) * scale, 0, Math.PI * 2);
+    ctx.fill();
   }
-  const coastalSand = new THREE.CanvasTexture(cSandCanvas);
-  coastalSand.colorSpace = THREE.SRGBColorSpace;
-  coastalSand.wrapS = THREE.RepeatWrapping;
-  coastalSand.wrapT = THREE.RepeatWrapping;
-  coastalSand.repeat.set(34, 34);
-  coastalSand.anisotropy = maxAnisotropy;
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    repeat: [34, 34],
+  });
+}
 
-  const cRoadCanvas = document.createElement('canvas');
-  cRoadCanvas.width = 512;
-  cRoadCanvas.height = 512;
-  const crCtx = cRoadCanvas.getContext('2d')!;
-  crCtx.fillStyle = '#404D59';
-  crCtx.fillRect(0, 0, 512, 512);
-  for (let y = 0; y < 512; y += 64) {
-    crCtx.fillStyle = (y / 64) % 2 === 0 ? '#248A88' : '#DCD5C2';
-    crCtx.fillRect(0, y, 26, 64);
-    crCtx.fillRect(512 - 26, y, 26, 64);
+function makeCoastalRoad(S: number, maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#404D59';
+  ctx.fillRect(0, 0, S, S);
+  const scale = S / 512;
+  const bandH = Math.max(16, Math.floor(64 * scale));
+  const bandW = Math.max(10, Math.floor(26 * scale));
+  for (let y = 0; y < S; y += bandH) {
+    ctx.fillStyle = (y / bandH) % 2 === 0 ? '#248A88' : '#DCD5C2';
+    ctx.fillRect(0, y, bandW, bandH);
+    ctx.fillRect(S - bandW, y, bandW, bandH);
   }
-  crCtx.fillStyle = '#D6DFDF';
-  crCtx.fillRect(34, 0, 8, 512);
-  crCtx.fillRect(512 - 42, 0, 8, 512);
-  crCtx.fillStyle = '#E0B548';
-  for (let y = 24; y < 512; y += 128) {
-    crCtx.fillRect(256 - 7, y, 14, 72);
+  const edge = Math.max(2, Math.floor(8 * scale));
+  ctx.fillStyle = '#D6DFDF';
+  ctx.fillRect(bandW + 2, 0, edge, S);
+  ctx.fillRect(S - bandW - edge - 2, 0, edge, S);
+  ctx.fillStyle = '#E0B548';
+  const dashH = Math.max(16, Math.floor(72 * scale));
+  const dashGap = Math.max(32, Math.floor(128 * scale));
+  const dashW = Math.max(4, Math.floor(14 * scale));
+  for (let y = Math.floor(24 * scale); y < S; y += dashGap) {
+    ctx.fillRect(S / 2 - dashW / 2, y, dashW, dashH);
   }
-  const coastalRoad = new THREE.CanvasTexture(cRoadCanvas);
-  coastalRoad.colorSpace = THREE.SRGBColorSpace;
-  coastalRoad.wrapS = THREE.ClampToEdgeWrapping;
-  coastalRoad.wrapT = THREE.RepeatWrapping;
-  coastalRoad.anisotropy = maxAnisotropy;
+  return finalize(new THREE.CanvasTexture(canvas), maxAniso, {
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.RepeatWrapping,
+  });
+}
 
-  const cSkyCanvas = document.createElement('canvas');
-  cSkyCanvas.width = 64;
-  cSkyCanvas.height = 512;
-  const cSkyCtx = cSkyCanvas.getContext('2d')!;
-  const cSkyGrad = cSkyCtx.createLinearGradient(0, 0, 0, 512);
-  cSkyGrad.addColorStop(0, '#2E7294');
-  cSkyGrad.addColorStop(0.38, '#5CA2B8');
-  cSkyGrad.addColorStop(0.54, '#7FB2AA');
-  cSkyGrad.addColorStop(0.65, '#3A7C88');
-  cSkyGrad.addColorStop(1, '#265E6B');
-  cSkyCtx.fillStyle = cSkyGrad;
-  cSkyCtx.fillRect(0, 0, 64, 512);
-  const coastalSky = new THREE.CanvasTexture(cSkyCanvas);
-  coastalSky.colorSpace = THREE.SRGBColorSpace;
+/**
+ * Procedural textures with adaptive resolution + lazy track packs.
+ * quality 'performance' → ~1/4 pixel cost and fewer canvas draws at boot.
+ */
+export function createProceduralTextures(
+  maxAnisotropy: number,
+  quality: TextureQuality = 'high'
+): ProceduralTextures {
+  const S = sizeFor(quality, 512);
+  const skyH = sizeFor(quality, 512);
+  const rampW = sizeFor(quality, 256);
+  const rampH = sizeFor(quality, 512);
+  const checkerW = sizeFor(quality, 512);
+  const checkerH = sizeFor(quality, 128);
+  const shadowS = sizeFor(quality, 128);
+  const wayuuS = sizeFor(quality, 256);
+
+  // Core (Pradera + shared) — always built at startup
+  const grass = makeGrass(S, maxAnisotropy);
+  const road = makeRoad(S, maxAnisotropy);
+  const ramp = makeRamp(rampW, rampH, maxAnisotropy);
+  const sky = makeSky(skyH, [
+    [0, '#3C6E91'],
+    [0.36, '#5D8FA8'],
+    [0.52, '#7AA595'],
+    [0.62, '#5F8C60'],
+    [1, '#366835'],
+  ]);
+  const checker = makeChecker(checkerW, checkerH, maxAnisotropy);
+  const contactShadow = makeContactShadow(shadowS);
+
+  // Lazy track packs
+  let desertSand: THREE.CanvasTexture | null = null;
+  let guajiraRoad: THREE.CanvasTexture | null = null;
+  let guajiraSky: THREE.CanvasTexture | null = null;
+  let wayuuPattern: THREE.CanvasTexture | null = null;
+  let coastalSand: THREE.CanvasTexture | null = null;
+  let coastalRoad: THREE.CanvasTexture | null = null;
+  let coastalSky: THREE.CanvasTexture | null = null;
+
+  const ensureGuajira = () => {
+    if (!desertSand) desertSand = makeDesertSand(S, maxAnisotropy);
+    if (!guajiraRoad) guajiraRoad = makeGuajiraRoad(S, maxAnisotropy);
+    if (!guajiraSky) {
+      guajiraSky = makeSky(skyH, [
+        [0, '#1d7da8'],
+        [0.32, '#48a4c2'],
+        [0.5, '#e8b059'],
+        [0.64, '#f28c38'],
+        [1, '#a65328'],
+      ]);
+    }
+    if (!wayuuPattern) wayuuPattern = makeWayuuPattern(wayuuS, maxAnisotropy);
+  };
+
+  const ensureCosta = () => {
+    if (!coastalSand) coastalSand = makeCoastalSand(S, maxAnisotropy);
+    if (!coastalRoad) coastalRoad = makeCoastalRoad(S, maxAnisotropy);
+    if (!coastalSky) {
+      coastalSky = makeSky(skyH, [
+        [0, '#2E7294'],
+        [0.38, '#5CA2B8'],
+        [0.54, '#7FB2AA'],
+        [0.65, '#3A7C88'],
+        [1, '#265E6B'],
+      ]);
+    }
+  };
+
+  const ensureTrack = (track: 'pradera' | 'guajira' | 'costa') => {
+    if (track === 'guajira') ensureGuajira();
+    else if (track === 'costa') ensureCosta();
+  };
 
   return {
     grass,
@@ -369,13 +465,35 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     sky,
     checker,
     contactShadow,
-    desertSand,
-    guajiraRoad,
-    guajiraSky,
-    wayuuPattern,
-    coastalSand,
-    coastalRoad,
-    coastalSky,
+    get desertSand() {
+      ensureGuajira();
+      return desertSand!;
+    },
+    get guajiraRoad() {
+      ensureGuajira();
+      return guajiraRoad!;
+    },
+    get guajiraSky() {
+      ensureGuajira();
+      return guajiraSky!;
+    },
+    get wayuuPattern() {
+      ensureGuajira();
+      return wayuuPattern!;
+    },
+    get coastalSand() {
+      ensureCosta();
+      return coastalSand!;
+    },
+    get coastalRoad() {
+      ensureCosta();
+      return coastalRoad!;
+    },
+    get coastalSky() {
+      ensureCosta();
+      return coastalSky!;
+    },
+    ensureTrack,
     dispose: () => {
       grass.dispose();
       road.dispose();
@@ -383,13 +501,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       sky.dispose();
       checker.dispose();
       contactShadow.dispose();
-      desertSand.dispose();
-      guajiraRoad.dispose();
-      guajiraSky.dispose();
-      wayuuPattern.dispose();
-      coastalSand.dispose();
-      coastalRoad.dispose();
-      coastalSky.dispose();
+      desertSand?.dispose();
+      guajiraRoad?.dispose();
+      guajiraSky?.dispose();
+      wayuuPattern?.dispose();
+      coastalSand?.dispose();
+      coastalRoad?.dispose();
+      coastalSky?.dispose();
     },
   };
 }

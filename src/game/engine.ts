@@ -8,6 +8,7 @@ import { buildWorld, TrackId } from './world';
 export type { TrackId };
 export type SteerMode = 'auto' | 'manual';
 export type WeatherMode = 'clear' | 'snow' | 'bubbles';
+export type QualityMode = 'auto' | 'high' | 'performance';
 
 export interface NitroStatus {
   active: boolean;
@@ -31,13 +32,18 @@ export interface GameCallbacks {
   onGearChange?: (gear: string) => void;
   onTrackChange?: (track: TrackId) => void;
   onNitroChange?: (status: NitroStatus) => void;
+  onQualityChange?: (mode: QualityMode) => void;
 }
 
+/** CPU-side data for one instanced spark (no per-particle Mesh). */
 interface SparkParticle {
-  mesh: THREE.Mesh;
-  vel: THREE.Vector3;
+  active: boolean;
+  vx: number;
+  vy: number;
+  vz: number;
   life: number;
   maxLife: number;
+  scale: number;
 }
 
 interface SmokePuff {
@@ -109,6 +115,48 @@ function detectSoftwareGl(): boolean {
   }
 }
 
+/** Rough mobile / low-power device detection for quality presets. */
+function detectMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua)) return true;
+  // Touch + small screen is a strong signal for phones/tablets
+  const touch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+  const small = Math.min(window.screen.width, window.screen.height) <= 900;
+  return touch && small;
+}
+
+interface QualityProfile {
+  pixelRatioCap: number;
+  shadowMapSize: number;
+  softShadows: boolean;
+  environment: boolean;
+  toneMapping: boolean;
+  maxParticles: number;
+  weatherDensity: number; // 0..1 multiplier for snow/bubble count at init
+}
+
+const QUALITY_PROFILES: Record<'high' | 'performance', QualityProfile> = {
+  high: {
+    pixelRatioCap: 2,
+    shadowMapSize: 2048,
+    softShadows: true,
+    environment: true,
+    toneMapping: true,
+    maxParticles: 120,
+    weatherDensity: 1,
+  },
+  performance: {
+    pixelRatioCap: 1.25,
+    shadowMapSize: 1024,
+    softShadows: false,
+    environment: false,
+    toneMapping: false,
+    maxParticles: 48,
+    weatherDensity: 0.45,
+  },
+};
+
 export class KidsDrivingEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -120,6 +168,11 @@ export class KidsDrivingEngine {
   private sound: SoundEngine;
   private callbacks: GameCallbacks;
   private isSoftwareGl: boolean;
+  private isMobile: boolean;
+  private qualityMode: QualityMode = 'auto';
+  private effectiveQuality: 'high' | 'performance' = 'high';
+  private qualityProfile: QualityProfile = QUALITY_PROFILES.high;
+  private maxParticles = 120;
 
   private textures: ReturnType<typeof createProceduralTextures>;
   private world: ReturnType<typeof buildWorld>;
@@ -165,10 +218,17 @@ export class KidsDrivingEngine {
     right: false,
   };
 
+  // Instanced spark particles (single draw call)
   private particles: SparkParticle[] = [];
+  private particleFree: number[] = [];
+  private particleMesh!: THREE.InstancedMesh;
   private particleGeo: THREE.OctahedronGeometry;
+  private particleMat!: THREE.MeshBasicMaterial;
   private particleColors = [0xeab308, 0xe05257, 0x3898c8, 0x6ba829, 0x916ab8, 0xdbe4ee];
   private nitroColors = [0xff5e1a, 0xfacc15, 0x38bdf8, 0xc084fc, 0x4ade80, 0xf43f5e];
+  private _particleDummy = new THREE.Object3D();
+  private _particleColor = new THREE.Color();
+  private particleCountActive = 0;
 
   private smokePuffs: SmokePuff[] = [];
   private smokeGeo: THREE.DodecahedronGeometry;
@@ -189,18 +249,26 @@ export class KidsDrivingEngine {
     this.callbacks = callbacks;
     this.sound = new SoundEngine();
     this.isSoftwareGl = detectSoftwareGl();
+    this.isMobile = detectMobileDevice();
+
+    // Resolve initial quality (auto → performance on software GL / mobile)
+    this.effectiveQuality =
+      this.isSoftwareGl || this.isMobile ? 'performance' : 'high';
+    this.qualityProfile = QUALITY_PROFILES[this.effectiveQuality];
+    this.maxParticles = this.qualityProfile.maxParticles;
 
     // Renderer configured per modern PBR + software WebGL standards
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && this.effectiveQuality === 'high',
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.76;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.applyToneMapping();
+    this.applyPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.qualityProfile.softShadows
+      ? THREE.PCFSoftShadowMap
+      : THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
 
     this.renderer.domElement.style.display = 'block';
@@ -215,10 +283,15 @@ export class KidsDrivingEngine {
     this.scene.fog = new THREE.Fog(atmo.fog, 110, 275);
 
     // Soft ambient reflection (very low intensity so nothing looks glossy/shiny)
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.22;
-    pmrem.dispose();
+    if (this.qualityProfile.environment) {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = 0.22;
+      pmrem.dispose();
+    } else {
+      this.scene.environment = null;
+      this.scene.environmentIntensity = 0;
+    }
 
     // Camera
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
@@ -231,8 +304,9 @@ export class KidsDrivingEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff0d4, 0.96);
     this.sunLight.position.set(48, 52, 36);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.width = 2048;
-    this.sunLight.shadow.mapSize.height = 2048;
+    const shadowSize = this.isSoftwareGl ? 0 : this.qualityProfile.shadowMapSize;
+    this.sunLight.shadow.mapSize.width = shadowSize;
+    this.sunLight.shadow.mapSize.height = shadowSize;
     const d = 40;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
@@ -249,9 +323,10 @@ export class KidsDrivingEngine {
     rimLight.position.set(-50, 40, -60);
     this.scene.add(rimLight);
 
-    // Textures & Friendly 3D Multi-Track World
+    // Textures (adaptive resolution + lazy track packs) & world
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    this.textures = createProceduralTextures(maxAniso);
+    this.textures = createProceduralTextures(maxAniso, this.effectiveQuality);
+    this.textures.ensureTrack(this.trackId);
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
     this.world = buildWorld(this.worldGroup, this.textures, this.trackId);
@@ -264,9 +339,10 @@ export class KidsDrivingEngine {
     this.vehicleContainer.add(this.carVisual.root, this.motoVisual.root);
     this.scene.add(this.vehicleContainer);
 
-    // Shared particle geometries
+    // Shared particle geometries + instanced spark pool
     this.particleGeo = new THREE.OctahedronGeometry(0.28, 0);
     this.smokeGeo = new THREE.DodecahedronGeometry(0.36, 1);
+    this.initParticleSystem();
 
     // Instanced soft snowflakes & decorative floating bubbles
     this.initWeatherSystems();
@@ -360,12 +436,11 @@ export class KidsDrivingEngine {
     });
     this.worldGroup.clear();
 
-    // Clear active bursts & smoke
-    for (const p of this.particles) {
-      this.scene.remove(p.mesh);
-      (p.mesh.material as THREE.Material).dispose();
+    // Clear active bursts & smoke (instanced sparks recycled into free list)
+    for (let i = 0; i < this.particles.length; i++) {
+      if (this.particles[i].active) this.freeParticle(i);
     }
-    this.particles = [];
+    this.particleMesh.instanceMatrix.needsUpdate = true;
     for (const sp of this.smokePuffs) {
       this.scene.remove(sp.mesh);
       sp.mat.dispose();
@@ -380,7 +455,8 @@ export class KidsDrivingEngine {
     }
     this.hemiLight.groundColor.setHex(atmo.hemiGround);
 
-    // Rebuild world for selected track
+    // Ensure track-specific textures exist (lazy), then rebuild world
+    this.textures.ensureTrack(trackId);
     this.world = buildWorld(this.worldGroup, this.textures, trackId);
 
     // Place player cleanly at new track starting grid
@@ -484,51 +560,131 @@ export class KidsDrivingEngine {
     this.camera.lookAt(_smoothedLookAt);
   }
 
+  private initParticleSystem(): void {
+    const capacity = 128;
+    this.particleMat = new THREE.MeshBasicMaterial();
+    this.particleMesh = new THREE.InstancedMesh(this.particleGeo, this.particleMat, capacity);
+    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.particleMesh.frustumCulled = false;
+    this.particleMesh.count = capacity;
+    this.scene.add(this.particleMesh);
+
+    this.particles = [];
+    this.particleFree = [];
+    for (let i = 0; i < capacity; i++) {
+      this.particles.push({
+        active: false,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 1,
+        scale: 1,
+      });
+      this.particleFree.push(i);
+      this._particleDummy.position.set(0, -9999, 0);
+      this._particleDummy.scale.setScalar(0.001);
+      this._particleDummy.updateMatrix();
+      this.particleMesh.setMatrixAt(i, this._particleDummy.matrix);
+      this._particleColor.setRGB(0, 0, 0);
+      this.particleMesh.setColorAt(i, this._particleColor);
+    }
+    this.particleMesh.instanceMatrix.needsUpdate = true;
+    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
+    this.particleCountActive = 0;
+  }
+
+  private allocParticle(): number {
+    if (this.particleFree.length === 0) return -1;
+    return this.particleFree.pop()!;
+  }
+
+  private freeParticle(idx: number): void {
+    const p = this.particles[idx];
+    if (!p || !p.active) return;
+    p.active = false;
+    this.particleCountActive = Math.max(0, this.particleCountActive - 1);
+    this._particleDummy.position.set(0, -9999, 0);
+    this._particleDummy.scale.setScalar(0.001);
+    this._particleDummy.updateMatrix();
+    this.particleMesh.setMatrixAt(idx, this._particleDummy.matrix);
+    this.particleFree.push(idx);
+  }
+
   private spawnBurst(x: number, y: number, z: number, count: number, primaryColor?: number): void {
-    for (let i = 0; i < count; i++) {
+    const budget = Math.max(0, this.maxParticles - this.particleCountActive);
+    const toSpawn = Math.min(count, budget, this.particleFree.length);
+    if (toSpawn <= 0) return;
+
+    for (let i = 0; i < toSpawn; i++) {
+      const idx = this.allocParticle();
+      if (idx < 0) break;
       const color =
         primaryColor !== undefined && i % 2 === 0
           ? primaryColor
           : this.particleColors[i % this.particleColors.length];
-      const mat = new THREE.MeshBasicMaterial({ color });
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
-      mesh.position.set(x, y, z);
-      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+      const angle = (i / toSpawn) * Math.PI * 2 + Math.random() * 0.5;
       const spd = 4 + Math.random() * 6.5;
-      const vel = new THREE.Vector3(
-        Math.cos(angle) * spd,
-        4.5 + Math.random() * 5.5,
-        Math.sin(angle) * spd
-      );
-      this.scene.add(mesh);
-      this.particles.push({ mesh, vel, life: 0, maxLife: 0.55 + Math.random() * 0.35 });
+      const p = this.particles[idx];
+      p.active = true;
+      p.vx = Math.cos(angle) * spd;
+      p.vy = 4.5 + Math.random() * 5.5;
+      p.vz = Math.sin(angle) * spd;
+      p.life = 0;
+      p.maxLife = 0.55 + Math.random() * 0.35;
+      p.scale = 1;
+      this.particleCountActive++;
+
+      this._particleDummy.position.set(x, y, z);
+      this._particleDummy.scale.setScalar(1);
+      this._particleDummy.rotation.set(Math.random(), Math.random(), Math.random());
+      this._particleDummy.updateMatrix();
+      this.particleMesh.setMatrixAt(idx, this._particleDummy.matrix);
+      this._particleColor.setHex(color);
+      this.particleMesh.setColorAt(idx, this._particleColor);
     }
+    this.particleMesh.instanceMatrix.needsUpdate = true;
+    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
   }
 
   private spawnNitroParticles(fx: number, fz: number): void {
+    if (this.particleCountActive >= this.maxParticles - 4) return;
+
     const rx = fz;
     const rz = -fx;
     const offsets = this.activeVehicle === 'car' ? [-0.62, 0.62] : [0];
     const rearDist = this.activeVehicle === 'car' ? 2.15 : 1.38;
+    const perSide = this.effectiveQuality === 'performance' ? 1 : 2;
 
     for (const sideX of offsets) {
-      for (let i = 0; i < 2; i++) {
+      for (let n = 0; n < perSide; n++) {
+        const idx = this.allocParticle();
+        if (idx < 0) return;
         const color = this.nitroColors[Math.floor(Math.random() * this.nitroColors.length)];
-        const mat = new THREE.MeshBasicMaterial({ color });
-        const mesh = new THREE.Mesh(this.particleGeo, mat);
         const px = this.pos.x - fx * rearDist + rx * sideX + (Math.random() - 0.5) * 0.25;
         const pz = this.pos.z - fz * rearDist + rz * sideX + (Math.random() - 0.5) * 0.25;
-        mesh.position.set(px, this.pos.y + 0.42 + Math.random() * 0.22, pz);
-        mesh.scale.setScalar(1.25 + Math.random() * 0.55);
-        const vel = new THREE.Vector3(
-          -fx * (8 + Math.random() * 7) + (Math.random() - 0.5) * 3.5,
-          1.4 + Math.random() * 2.8,
-          -fz * (8 + Math.random() * 7) + (Math.random() - 0.5) * 3.5
-        );
-        this.scene.add(mesh);
-        this.particles.push({ mesh, vel, life: 0, maxLife: 0.32 + Math.random() * 0.2 });
+        const py = this.pos.y + 0.42 + Math.random() * 0.22;
+        const p = this.particles[idx];
+        p.active = true;
+        p.vx = -fx * (8 + Math.random() * 7) + (Math.random() - 0.5) * 3.5;
+        p.vy = 1.4 + Math.random() * 2.8;
+        p.vz = -fz * (8 + Math.random() * 7) + (Math.random() - 0.5) * 3.5;
+        p.life = 0;
+        p.maxLife = 0.32 + Math.random() * 0.2;
+        p.scale = 1.25 + Math.random() * 0.55;
+        this.particleCountActive++;
+
+        this._particleDummy.position.set(px, py, pz);
+        this._particleDummy.scale.setScalar(p.scale);
+        this._particleDummy.rotation.set(0, 0, 0);
+        this._particleDummy.updateMatrix();
+        this.particleMesh.setMatrixAt(idx, this._particleDummy.matrix);
+        this._particleColor.setHex(color);
+        this.particleMesh.setColorAt(idx, this._particleColor);
       }
     }
+    this.particleMesh.instanceMatrix.needsUpdate = true;
+    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
   }
 
   private handleResize = (): void => {
@@ -537,8 +693,102 @@ export class KidsDrivingEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.applyPixelRatio();
   };
+
+  private applyPixelRatio(): void {
+    if (this.isSoftwareGl) {
+      this.renderer.setPixelRatio(1);
+      return;
+    }
+    const cap = this.qualityProfile.pixelRatioCap;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+  }
+
+  private applyToneMapping(): void {
+    if (this.qualityProfile.toneMapping) {
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 0.76;
+    } else {
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.toneMappingExposure = 1;
+    }
+  }
+
+  /** Public API: switch quality / performance mode at runtime. */
+  public setQualityMode(mode: QualityMode): void {
+    this.qualityMode = mode;
+    let next: 'high' | 'performance';
+    if (mode === 'auto') {
+      next = this.isSoftwareGl || this.isMobile ? 'performance' : 'high';
+    } else {
+      next = mode;
+    }
+    if (next === this.effectiveQuality && mode !== 'auto') {
+      // still notify UI
+      this.callbacks.onQualityChange?.(mode);
+      return;
+    }
+    this.effectiveQuality = next;
+    this.qualityProfile = QUALITY_PROFILES[next];
+    this.maxParticles = this.qualityProfile.maxParticles;
+
+    // Pixel ratio
+    this.applyPixelRatio();
+
+    // Shadows
+    if (!this.isSoftwareGl) {
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = this.qualityProfile.softShadows
+        ? THREE.PCFSoftShadowMap
+        : THREE.PCFShadowMap;
+      this.sunLight.castShadow = true;
+      const size = this.qualityProfile.shadowMapSize;
+      this.sunLight.shadow.mapSize.set(size, size);
+      this.sunLight.shadow.map?.dispose();
+      // force rebuild on next frame
+      this.sunLight.shadow.needsUpdate = true;
+    }
+
+    // Tone mapping
+    this.applyToneMapping();
+
+    // Environment map (expensive)
+    if (this.qualityProfile.environment && !this.scene.environment) {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = 0.22;
+      pmrem.dispose();
+    } else if (!this.qualityProfile.environment) {
+      this.scene.environment = null;
+      this.scene.environmentIntensity = 0;
+    }
+
+    // Weather density: hide extra instances by scaling count via visible range
+    // (snow/bubble meshes stay; updateWeather already respects visibility flags)
+    if (this.snowMesh) {
+      this.snowMesh.count = Math.max(
+        8,
+        Math.floor(this.snowData.length * this.qualityProfile.weatherDensity)
+      );
+    }
+    if (this.bubbleMesh) {
+      this.bubbleMesh.count = Math.max(
+        8,
+        Math.floor(this.bubbleData.length * this.qualityProfile.weatherDensity)
+      );
+    }
+
+    this.callbacks.onQualityChange?.(mode);
+  }
+
+  public getQualityMode(): QualityMode {
+    return this.qualityMode;
+  }
+
+  public getEffectiveQuality(): 'high' | 'performance' {
+    return this.effectiveQuality;
+  }
 
   private handleContextLost = (e: Event): void => {
     e.preventDefault();
@@ -963,6 +1213,7 @@ export class KidsDrivingEngine {
   }
 
   private initWeatherSystems(): void {
+    // Full capacity allocated; .count is reduced in performance mode
     const snowCount = 220;
     const snowGeo = new THREE.OctahedronGeometry(0.18, 0);
     const snowMat = new THREE.MeshStandardMaterial({
@@ -973,6 +1224,10 @@ export class KidsDrivingEngine {
     this.snowMesh = new THREE.InstancedMesh(snowGeo, snowMat, snowCount);
     this.snowMesh.visible = false;
     this.snowMesh.frustumCulled = false;
+    this.snowMesh.count = Math.max(
+      8,
+      Math.floor(snowCount * this.qualityProfile.weatherDensity)
+    );
 
     for (let i = 0; i < snowCount; i++) {
       const ox = (Math.random() - 0.5) * 110;
@@ -1009,6 +1264,10 @@ export class KidsDrivingEngine {
     this.bubbleMesh = new THREE.InstancedMesh(bubbleGeo, bubbleMat, bubbleCount);
     this.bubbleMesh.visible = false;
     this.bubbleMesh.frustumCulled = false;
+    this.bubbleMesh.count = Math.max(
+      8,
+      Math.floor(bubbleCount * this.qualityProfile.weatherDensity)
+    );
 
     const pastelPalette = [0x9ad8eb, 0xe8b4d9, 0xb8e6c1, 0xf2dc9b, 0xc7b8f0];
     const tmpCol = new THREE.Color();
@@ -1040,7 +1299,8 @@ export class KidsDrivingEngine {
   private updateWeather(dt: number, elapsed: number): void {
     if (this.weatherMode === 'snow') {
       const half = 55;
-      for (let i = 0; i < this.snowData.length; i++) {
+      const n = this.snowMesh.count; // respects performance density
+      for (let i = 0; i < n; i++) {
         const f = this.snowData[i];
         f.y -= f.vy * dt;
         if (f.y < 0.2) f.y = 28;
@@ -1055,7 +1315,8 @@ export class KidsDrivingEngine {
       this.snowMesh.instanceMatrix.needsUpdate = true;
     } else if (this.weatherMode === 'bubbles') {
       const half = 52;
-      for (let i = 0; i < this.bubbleData.length; i++) {
+      const n = this.bubbleMesh.count; // respects performance density
+      for (let i = 0; i < n; i++) {
         const b = this.bubbleData[i];
         b.y += b.vy * dt;
         if (b.y > 24.5) b.y = 0.5;
@@ -1252,75 +1513,114 @@ export class KidsDrivingEngine {
       if (c.group.position.x > 160) c.group.position.x = -160;
     }
 
-    // Animate & check Golden Star-Coins
-    for (let i = 0; i < this.world.coins.length; i++) {
-      const coin = this.world.coins[i];
-      if (coin.collected) {
-        coin.respawnTimer -= dt;
-        if (coin.respawnTimer <= 0) {
-          coin.collected = false;
-          coin.mesh.visible = true;
-          coin.mesh.scale.setScalar(0.05);
+    // Animate & check Golden Star-Coins (InstancedMesh)
+    {
+      const coinMesh = this.world.coinMesh;
+      let coinMatricesDirty = false;
+      for (let i = 0; i < this.world.coins.length; i++) {
+        const coin = this.world.coins[i];
+        if (coin.collected) {
+          coin.respawnTimer -= dt;
+          if (coin.respawnTimer <= 0) {
+            coin.collected = false;
+            coin.scale = 0.05;
+            coinMatricesDirty = true;
+          }
+          continue;
         }
-        continue;
+
+        if (coin.scale < 1) {
+          coin.scale = Math.min(1, coin.scale + dt * 3.5);
+        }
+
+        const bobY = coin.baseY + Math.sin(elapsed * 2.8 + coin.phase) * 0.28;
+        const rotY = elapsed * 2.3 + coin.phase;
+
+        _weatherDummy.position.set(coin.x, bobY, coin.z);
+        _weatherDummy.rotation.set(0.35, rotY, 0.15);
+        _weatherDummy.scale.setScalar(coin.scale);
+        _weatherDummy.updateMatrix();
+        coinMesh.setMatrixAt(coin.index, _weatherDummy.matrix);
+        coinMatricesDirty = true;
+
+        const dx = this.pos.x - coin.x;
+        const dz = this.pos.z - coin.z;
+        const dy = this.pos.y + 1.1 - bobY;
+        if (dx * dx + dz * dz < 9.6 && Math.abs(dy) < 3.4) {
+          coin.collected = true;
+          coin.respawnTimer = 16;
+          // Hide instance by scaling to ~0
+          coin.scale = 0;
+          _weatherDummy.position.set(coin.x, -999, coin.z);
+          _weatherDummy.scale.setScalar(0.001);
+          _weatherDummy.updateMatrix();
+          coinMesh.setMatrixAt(coin.index, _weatherDummy.matrix);
+          this.score += 1;
+          this.sound.playCoin();
+          this.spawnBurst(coin.x, coin.baseY, coin.z, 10);
+          this.callbacks.onScoreChange(this.score, 1, '+1 ⭐');
+        }
       }
-
-      if (coin.mesh.scale.x < 1) {
-        const s = Math.min(1, coin.mesh.scale.x + dt * 3.5);
-        coin.mesh.scale.setScalar(s);
-      }
-
-      coin.mesh.rotation.y += dt * 2.3;
-      coin.mesh.position.y = coin.baseY + Math.sin(elapsed * 2.8 + coin.phase) * 0.28;
-
-      const dx = this.pos.x - coin.x;
-      const dz = this.pos.z - coin.z;
-      const dy = this.pos.y + 1.1 - coin.mesh.position.y;
-      if (dx * dx + dz * dz < 9.6 && Math.abs(dy) < 3.4) {
-        coin.collected = true;
-        coin.respawnTimer = 16;
-        coin.mesh.visible = false;
-        this.score += 1;
-        this.sound.playCoin();
-        this.spawnBurst(coin.x, coin.baseY, coin.z, 10);
-        this.callbacks.onScoreChange(this.score, 1, '+1 ⭐');
+      if (coinMatricesDirty) {
+        coinMesh.instanceMatrix.needsUpdate = true;
       }
     }
 
-    // Animate & check Floating Balloons above ramps
-    for (let i = 0; i < this.world.balloons.length; i++) {
-      const balloon = this.world.balloons[i];
-      if (balloon.collected) {
-        balloon.respawnTimer -= dt;
-        if (balloon.respawnTimer <= 0) {
-          balloon.collected = false;
-          balloon.mesh.visible = true;
-          balloon.mesh.scale.setScalar(0.05);
+    // Animate & check Floating Balloons (InstancedMesh)
+    {
+      const balloonMesh = this.world.balloonMesh;
+      let balDirty = false;
+      for (let i = 0; i < this.world.balloons.length; i++) {
+        const balloon = this.world.balloons[i];
+        if (balloon.collected) {
+          balloon.respawnTimer -= dt;
+          if (balloon.respawnTimer <= 0) {
+            balloon.collected = false;
+            balloon.scale = 0.05;
+            balDirty = true;
+          }
+          continue;
         }
-        continue;
+
+        if (balloon.scale < 1) {
+          balloon.scale = Math.min(1, balloon.scale + dt * 3.2);
+        }
+
+        const bobY = balloon.baseY + Math.sin(elapsed * 2.1 + balloon.phase) * 0.38;
+        const rotZ = Math.sin(elapsed * 1.5 + balloon.phase) * 0.08;
+        const rotY = elapsed * 0.7 + balloon.phase;
+        const s = balloon.scale * balloon.baseScale;
+
+        _weatherDummy.position.set(balloon.x, bobY, balloon.z);
+        _weatherDummy.rotation.set(0, rotY, rotZ);
+        _weatherDummy.scale.set(0.96 * s, 1.18 * s, 0.96 * s);
+        _weatherDummy.updateMatrix();
+        balloonMesh.setMatrixAt(balloon.index, _weatherDummy.matrix);
+        balDirty = true;
+
+        const dx = this.pos.x - balloon.x;
+        const dz = this.pos.z - balloon.z;
+        const dy = this.pos.y + 1.25 - bobY;
+        if (dx * dx + dz * dz < 11.5 && Math.abs(dy) < 2.85) {
+          balloon.collected = true;
+          balloon.respawnTimer = 18;
+          balloon.scale = 0;
+          _weatherDummy.position.set(balloon.x, -999, balloon.z);
+          _weatherDummy.scale.setScalar(0.001);
+          _weatherDummy.updateMatrix();
+          balloonMesh.setMatrixAt(balloon.index, _weatherDummy.matrix);
+          this.score += balloon.points;
+          this.sound.playBalloon();
+          this.spawnBurst(balloon.x, bobY, balloon.z, 16, balloon.color);
+          const label =
+            balloon.points >= 5
+              ? `+${balloon.points} 🎈 ¡Súper!`
+              : `+${balloon.points} 🎈 ¡Globo!`;
+          this.callbacks.onScoreChange(this.score, balloon.points, label);
+        }
       }
-
-      if (balloon.mesh.scale.x < 1) {
-        const s = Math.min(1, balloon.mesh.scale.x + dt * 3.2);
-        balloon.mesh.scale.setScalar(s);
-      }
-
-      balloon.mesh.position.y = balloon.baseY + Math.sin(elapsed * 2.1 + balloon.phase) * 0.38;
-      balloon.mesh.rotation.z = Math.sin(elapsed * 1.5 + balloon.phase) * 0.08;
-      balloon.mesh.rotation.y += dt * 0.7;
-
-      const dx = this.pos.x - balloon.x;
-      const dz = this.pos.z - balloon.z;
-      const dy = this.pos.y + 1.25 - balloon.mesh.position.y;
-      if (dx * dx + dz * dz < 11.5 && Math.abs(dy) < 2.85) {
-        balloon.collected = true;
-        balloon.respawnTimer = 18;
-        balloon.mesh.visible = false;
-        this.score += balloon.points;
-        this.sound.playBalloon();
-        this.spawnBurst(balloon.x, balloon.mesh.position.y, balloon.z, 16, balloon.color);
-        const label = balloon.points >= 5 ? `+${balloon.points} 🎈 ¡Súper!` : `+${balloon.points} 🎈 ¡Globo!`;
-        this.callbacks.onScoreChange(this.score, balloon.points, label);
+      if (balDirty) {
+        balloonMesh.instanceMatrix.needsUpdate = true;
       }
     }
 
@@ -1344,21 +1644,39 @@ export class KidsDrivingEngine {
   }
 
   private updateParticles(dt: number): void {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
+    let matrixDirty = false;
+    for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
+      if (!p.active) continue;
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.scene.remove(p.mesh);
-        (p.mesh.material as THREE.Material).dispose();
-        this.particles.splice(i, 1);
+        this.freeParticle(i);
+        matrixDirty = true;
         continue;
       }
-      p.vel.y -= 15 * dt;
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.mesh.rotation.x += 7 * dt;
-      p.mesh.rotation.y += 6 * dt;
-      const s = 1 - p.life / p.maxLife;
-      p.mesh.scale.setScalar(Math.max(0.01, s));
+      p.vy -= 15 * dt;
+      // Read current matrix position via dummy is costly; integrate in place
+      // We store velocity only — re-read last matrix is hard without pos fields.
+      // Keep position in the matrix by extracting, updating, writing back.
+      this.particleMesh.getMatrixAt(i, this._particleDummy.matrix);
+      this._particleDummy.matrix.decompose(
+        this._particleDummy.position,
+        this._particleDummy.quaternion,
+        this._particleDummy.scale
+      );
+      this._particleDummy.position.x += p.vx * dt;
+      this._particleDummy.position.y += p.vy * dt;
+      this._particleDummy.position.z += p.vz * dt;
+      this._particleDummy.rotation.x += 7 * dt;
+      this._particleDummy.rotation.y += 6 * dt;
+      const s = Math.max(0.01, (1 - p.life / p.maxLife) * p.scale);
+      this._particleDummy.scale.setScalar(s);
+      this._particleDummy.updateMatrix();
+      this.particleMesh.setMatrixAt(i, this._particleDummy.matrix);
+      matrixDirty = true;
+    }
+    if (matrixDirty) {
+      this.particleMesh.instanceMatrix.needsUpdate = true;
     }
 
     for (let i = this.smokePuffs.length - 1; i >= 0; i--) {
@@ -1430,11 +1748,14 @@ export class KidsDrivingEngine {
     window.removeEventListener('resize', this.handleResize);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
 
-    for (const p of this.particles) {
-      this.scene.remove(p.mesh);
-      (p.mesh.material as THREE.Material).dispose();
-    }
     this.particles = [];
+    this.particleFree = [];
+    this.particleCountActive = 0;
+    if (this.particleMesh) {
+      this.scene.remove(this.particleMesh);
+      this.particleMesh.dispose();
+    }
+    this.particleMat?.dispose();
     for (const sp of this.smokePuffs) {
       this.scene.remove(sp.mesh);
       sp.mat.dispose();
