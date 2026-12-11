@@ -264,18 +264,21 @@ export default function App() {
       } catch {
         // ignore focus restrictions
       }
+    };
+
+    const handleGameGesture = () => {
+      focusGame();
       engine.unlockAudio();
     };
-    focusGame();
 
-    window.addEventListener('pointerdown', focusGame, { passive: true, capture: true });
-    window.addEventListener('touchstart', focusGame, { passive: true, capture: true });
-    window.addEventListener('click', focusGame, { passive: true, capture: true });
+    window.addEventListener('pointerdown', handleGameGesture, { passive: true, capture: true });
+    window.addEventListener('touchstart', handleGameGesture, { passive: true, capture: true });
+    window.addEventListener('click', handleGameGesture, { passive: true, capture: true });
 
     return () => {
-      window.removeEventListener('pointerdown', focusGame, { capture: true });
-      window.removeEventListener('touchstart', focusGame, { capture: true });
-      window.removeEventListener('click', focusGame, { capture: true });
+      window.removeEventListener('pointerdown', handleGameGesture, { capture: true });
+      window.removeEventListener('touchstart', handleGameGesture, { capture: true });
+      window.removeEventListener('click', handleGameGesture, { capture: true });
       if (popupTimerRef.current) window.clearTimeout(popupTimerRef.current);
       engine.dispose();
       engineRef.current = null;

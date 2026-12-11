@@ -65,7 +65,6 @@ export async function tryLoadKTX2(
   } = {}
 ): Promise<THREE.CompressedTexture | null> {
   if (!loader) {
-    console.warn('[ktx2] Loader not initialized — call initKTX2Loader(renderer) first');
     return null;
   }
 
@@ -103,12 +102,10 @@ export async function tryLoadKTX2(
       return texture;
     } catch (loadErr) {
       // load() threw (404, 500, transcoder fail, etc.) - fall back silently
-      console.warn(`[ktx2] Load failed for ${url}, using procedural fallback`, loadErr);
       return null;
     }
   } catch (outerErr) {
     // Unexpected outer error - never propagate
-    console.warn('[ktx2] Unexpected error in tryLoadKTX2', outerErr);
     return null;
   }
 }

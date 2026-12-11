@@ -186,6 +186,7 @@ export class KidsDrivingEngine {
     private pitch = 0; // rotación vertical
   private effectiveQuality: 'high' | 'performance' = 'high';
   private qualityProfile: QualityProfile = QUALITY_PROFILES.high;
+  private qualityMode: QualityMode = 'auto';
 
   private maxParticles = 120;
 
@@ -200,7 +201,6 @@ export class KidsDrivingEngine {
   private steerMode: SteerMode = 'auto';
   private autoLaneOffset = 0;
   private pos = new THREE.Vector3();
-  private yaw = 0;
   private speed = 0;
   private velY = 0;
   private grounded = true;
@@ -268,7 +268,7 @@ export class KidsDrivingEngine {
   private bubbleMesh!: THREE.InstancedMesh;
   private bubbleData: { ox: number; y: number; oz: number; vy: number; phase: number; sc: number }[] = [];
 
-  private clock = new THREE.Clock();
+  private timer = new THREE.Timer();
   private frameId = 0;
   private disposed = false;
 
@@ -294,9 +294,7 @@ export class KidsDrivingEngine {
     this.applyToneMapping();
     this.applyPixelRatio();
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = this.qualityProfile.softShadows
-      ? THREE.PCFSoftShadowMap
-      : THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
 
     this.renderer.domElement.style.display = 'block';
@@ -304,179 +302,9 @@ export class KidsDrivingEngine {
     this.renderer.domElement.style.height = '100%';
     container.appendChild(this.renderer.domElement);
 
-    // Post-processing pipeline: Bloom + Haze + Color Grading
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
-
-    // Render pass - renders the whole scene
-    this.renderPass = new RenderPass(this.scene, this.camera);
-    this.composer.addPass(this.renderPass);
-
-    // Bloom pass - cinematic glow
-    this.bloomPass = new BloomPass({
-      strength: this.qualityProfile.bloomStrength || 0.8,
-      kernelSize: BloomPass.KernelSize.LARGE,
-      luminanceThreshold: 0.6,
-      luminanceSmoothing: 0.86,
-    });
-    this.composer.addPass(this.bloomPass);
-
-    // Haze pass - subtle atmosphere depth
-    this.hazePass = new ShaderPass({
-      uniforms: {
-        tDiffuse: { value: null },
-        cameraNear: { value: this.camera.near },
-        cameraFar: { value: this.camera.far },
-        hazeColor: { value: new THREE.Color(0x2a4b5c) },
-        hazeDensity: { value: this.qualityProfile.hazeDensity || 0.015 },
-      },
-      vertexShader: /* glsl */`
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */`
-        uniform sampler2D tDiffuse;
-        uniform float hazeDensity;
-        uniform vec3 hazeColor;
-        varying vec2 vUv;
-        void main() {
-          vec4 color = texture2D(tDiffuse, vUv);
-          float haze = 1.0 - exp(-hazeDensity * 0.02);
-          color = mix(color, vec4(hazeColor, 1.0), haze);
-          gl_FragColor = color;
-        }
-      `,
-    });
-    this.composer.addPass(this.hazePass);
-
-    // Color grading pass - overall tone
-    this.colorGradingPass = new ShaderPass({
-      uniforms: {
-        tDiffuse: { value: null },
-        exposure: { value: this.qualityProfile.exposure || 1.0 },
-        contrast: { value: this.qualityProfile.contrast || 1.1 },
-        saturation: { value: this.qualityProfile.saturation || 1.0 },
-      },
-      vertexShader: /* glsl */`
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */`
-        uniform sampler2D tDiffuse;
-        uniform float exposure;
-        uniform float contrast;
-        uniform float saturation;
-        varying vec2 vUv;
-        void main() {
-          vec4 color = texture2D(tDiffuse, vUv);
-          color.a = 1.0;
-          color.rgb = pow(color.rgb, vec3(0.678 / 1.0)); // exposure
-          color.rgb = mix(vec3(0.5), color.rgb, 0.5 * (contrast - 1.0) + 0.5);
-          color.rgb = vec3(
-            0.33 * color.rgb.g + 0.67 * color.rgb.b,
-            0.33 * color.rgb.r + 0.67 * color.rgb.g,
-            0.33 * color.rgb.b + 0.67 * color.rgb.r
-          ) * saturation + color.rgb * (1.0 - saturation);
-          gl_FragColor = color;
-        }
-      `,
-    });
-    this.composer.addPass(this.colorGradingPass);
-
     // Scene + soft misty nature horizon fog (zero glare)
     const atmo = TRACK_ATMOSPHERE[this.trackId];
     this.scene = new THREE.Scene();
-
-    // Post-processing pipeline: Bloom + Haze + Color Grading
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
-
-    // Render pass - renders the whole scene
-    this.renderPass = new RenderPass(this.scene, this.camera);
-    this.composer.addPass(this.renderPass);
-
-    // Bloom pass - cinematic glow
-    this.bloomPass = new BloomPass({
-      strength: this.qualityProfile.bloomStrength || 0.8,
-      kernelSize: BloomPass.KernelSize.LARGE,
-      luminanceThreshold: 0.6,
-      luminanceSmoothing: 0.86,
-    });
-    this.composer.addPass(this.bloomPass);
-
-    // Haze pass - subtle atmosphere depth
-    this.hazePass = new ShaderPass({
-      uniforms: {
-        tDiffuse: { value: null },
-        cameraNear: { value: this.camera.near },
-        cameraFar: { value: this.camera.far },
-        hazeColor: { value: new THREE.Color(0x2a4b5c) },
-        hazeDensity: { value: this.qualityProfile.hazeDensity || 0.015 },
-      },
-      vertexShader: /* glsl */`
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */`
-        uniform sampler2D tDiffuse;
-        uniform float hazeDensity;
-        uniform vec3 hazeColor;
-        varying vec2 vUv;
-        void main() {
-          vec4 color = texture2D(tDiffuse, vUv);
-          float haze = 1.0 - exp(-hazeDensity * 0.02);
-          color = mix(color, vec4(hazeColor, 1.0), haze);
-          gl_FragColor = color;
-        }
-      `,
-    });
-    this.composer.addPass(this.hazePass);
-
-    // Color grading pass - overall tone
-    this.colorGradingPass = new ShaderPass({
-      uniforms: {
-        tDiffuse: { value: null },
-        exposure: { value: this.qualityProfile.exposure || 1.0 },
-        contrast: { value: this.qualityProfile.contrast || 1.1 },
-        saturation: { value: this.qualityProfile.saturation || 1.0 },
-      },
-      vertexShader: /* glsl */`
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */`
-        uniform sampler2D tDiffuse;
-        uniform float exposure;
-        uniform float contrast;
-        uniform float saturation;
-        varying vec2 vUv;
-        void main() {
-          vec4 color = texture2D(tDiffuse, vUv);
-          color.a = 1.0;
-          color.rgb = pow(color.rgb, vec3(0.678 / 1.0)); // exposure
-          color.rgb = mix(vec3(0.5), color.rgb, 0.5 * (contrast - 1.0) + 0.5);
-          color.rgb = vec3(
-            0.33 * color.rgb.g + 0.67 * color.rgb.b,
-            0.33 * color.rgb.r + 0.67 * color.rgb.g,
-            0.33 * color.rgb.b + 0.67 * color.rgb.r
-          ) * saturation + color.rgb * (1.0 - saturation);
-          gl_FragColor = color;
-        }
-      `,
-    });
-    this.composer.addPass(this.colorGradingPass);
 
     this.scene.background = new THREE.Color(atmo.bg);
     this.scene.fog = new THREE.Fog(atmo.fog, 110, 275);
@@ -581,7 +409,7 @@ export class KidsDrivingEngine {
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
 
     // Start loop
-    this.clock.start();
+    this.timer.connect(document);
     this.tick();
   }
 
@@ -957,9 +785,7 @@ export class KidsDrivingEngine {
     // Shadows
     if (!this.isSoftwareGl) {
       this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = this.qualityProfile.softShadows
-        ? THREE.PCFSoftShadowMap
-        : THREE.PCFShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
       this.sunLight.castShadow = true;
       const size = this.qualityProfile.shadowMapSize;
       this.sunLight.shadow.mapSize.set(size, size);
@@ -1039,9 +865,10 @@ export class KidsDrivingEngine {
   private tick = (): void => {
     if (this.disposed) return;
 
-    const rawDelta = this.clock.getDelta();
+    this.timer.update();
+    const rawDelta = this.timer.getDelta();
     const dt = Math.min(rawDelta, 0.05);
-    const elapsed = this.clock.elapsedTime;
+    const elapsed = this.timer.getElapsed();
 
     this.updatePhysics(dt, elapsed);
     this.updateWorldAnimations(dt, elapsed);
@@ -1611,7 +1438,6 @@ export class KidsDrivingEngine {
           (Math.random() - 0.5) * 4.5
         );
         this.particles.push({
-          mesh: pMesh,
           vel: pVel,
           life: 0,
           maxLife: 0.4 + Math.random() * 0.3,
@@ -1643,6 +1469,7 @@ export class KidsDrivingEngine {
       wayuu_woman: 1.0,  // Walking: normal
       wayuu_child: 1.4,    // Playing: slightly faster
       anteater: 0.8,   // Slow wanderer
+      donkey: 1.1,     // Pack animal
     };
     for (let i = 0; i < this.world.animatedAnimals.length; i++) {
       const a = this.world.animatedAnimals[i];

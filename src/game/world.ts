@@ -80,7 +80,7 @@ export interface BalloonItem {
 }
 
 export interface AnimatedAnimal {
-  kind: 'cow' | 'goat' | 'flamingo' | 'iguana' | 'chicken' | 'horse' | 'wayuu_woman' | 'anteater' | 'donkey';
+  kind: 'cow' | 'goat' | 'flamingo' | 'iguana' | 'chicken' | 'horse' | 'wayuu_woman' | 'wayuu_child' | 'anteater' | 'donkey';
   group: THREE.Group;
   headPivot: THREE.Group;
   tailPivot: THREE.Group;
