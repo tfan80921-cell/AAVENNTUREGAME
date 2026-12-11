@@ -210,6 +210,11 @@ export class KidsDrivingEngine {
   private coinsCollected = 0;
   private stuntsCompleted = 0;
 
+  // Ciclo día/noche
+  private timeOfDay = 0; // 0 = medianoche, 12 = mediodía, 24 = nuevo día
+  private dayDuration = 120; // 2 minutos en segundos por ciclo completo
+  private isDay = true;
+
   // Nitro / Turbo temporary speed burst state
   private nitroActiveTimer = 0;
   private nitroCooldownTimer = 0;
@@ -846,6 +851,7 @@ export class KidsDrivingEngine {
     this.updateWeather(dt, elapsed);
     this.updateParticles(dt);
     this.updateCamera(dt);
+    this.updateTime(dt);
 
     this.sunLight.position.set(this.pos.x + 48, 52, this.pos.z + 36);
     this.sunLight.target.position.set(this.pos.x, 0, this.pos.z);
@@ -1734,6 +1740,23 @@ export class KidsDrivingEngine {
     this.experience -= this.experienceToNextLevel;
     this.experienceToNextLevel = Math.floor(this.experienceToNextLevel * 1.5); // Próxima requiere más XP
     this.callbacks.onLevelUp(this.level);
+  }
+
+  // Actualizar ciclo día/nova
+  private updateTime(dt: number): void {
+    // Avanzar tiempo (1 ciclo completo = dayDuration segundos)
+    this.timeOfDay += dt;
+    if (this.timeOfDay >= this.dayDuration) {
+      this.timeOfDay -= this.dayDuration;
+    }
+    
+    // Determinar si es día o noche basándose en la posición del sol
+    // 0 = medianoche, 6 = amanecer, 12 = mediodía, 18 = atardecer, 24 = nuevo día
+    const timeRatio = this.timeOfDay / this.dayDuration;
+    this.isDay = timeRatio < 0.5 || timeRatio > 1.5; // Lógica simplificada: día desde amanecer (6) hasta atardecer (18)
+    
+    // Aquí afectaríamos al ambiente: luz, cielo, estrellas, etc.
+    // this.callbacks.onTimeChange?.(this.timeOfDay, this.isDay);
   }
 
   private updateParticles(dt: number): void {
