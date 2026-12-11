@@ -688,9 +688,9 @@ export function buildWorld(
     // Wayuu women and children around Ranchería 1
     const w1 = buildWayuuWoman(container, 24, 23, 0.5, 1.1, textures.wayuuPattern, textures.contactShadow);
     animatedAnimals.push(w1);
-    const c1 = buildWayuuChild(container, 21, 24, -0.8, 0.95, textures.wayuuPattern, textures.contactShadow);
+    const c1 = buildWayuuChild(container, 21, 24, -0.8, 0.95, textures.wayuuPattern, textures.contactShadow, 0); // mother: w1
     animatedAnimals.push(c1);
-    const c2 = buildWayuuChild(container, 19, 28, 1.2, 0.9, textures.wayuuPattern, textures.contactShadow);
+    const c2 = buildWayuuChild(container, 19, 28, 1.2, 0.9, textures.wayuuPattern, textures.contactShadow, 0); // mother: w1 same group
     animatedAnimals.push(c2);
 
     // Landmark 2: Second Wayuu Ranchería + Enramada (North-West Zone)
@@ -704,7 +704,7 @@ export function buildWorld(
     animatedAnimals.push(w2);
     const w3 = buildWayuuWoman(container, -22, 32, 0.4, 1.05, textures.wayuuPattern, textures.contactShadow);
     animatedAnimals.push(w3);
-    const c3 = buildWayuuChild(container, -42, -25, 0.8, 0.92, textures.wayuuPattern, textures.contactShadow);
+    const c3 = buildWayuuChild(container, -42, -25, 0.8, 0.92, textures.wayuuPattern, textures.contactShadow, 1); // mother: w2
     animatedAnimals.push(c3);
 
     // Landmark 3: Mochila stand roadside
@@ -713,7 +713,7 @@ export function buildWorld(
 
     const w4 = buildWayuuWoman(container, 37, -38, 1.6, 1.1, textures.wayuuPattern, textures.contactShadow);
     animatedAnimals.push(w4);
-    const c4 = buildWayuuChild(container, 42, -42, -0.5, 0.95, textures.wayuuPattern, textures.contactShadow);
+    const c4 = buildWayuuChild(container, 42, -42, -0.5, 0.95, textures.wayuuPattern, textures.contactShadow, 2); // mother: w3/w4 group
     animatedAnimals.push(c4);
 
     // Landmark 3: Yotojoro Corrals with Goats & Cows
@@ -1929,8 +1929,8 @@ function buildWayuuChild(
   yaw: number,
   scale: number,
   wayuuTex: THREE.CanvasTexture,
-  shadowTex: THREE.Texture
-): AnimatedAnimal {
+  shadowTex: THREE.Texture,
+  motherIndex: number = -1): AnimatedAnimal {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.rotation.y = yaw;
