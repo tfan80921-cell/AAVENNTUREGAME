@@ -2009,13 +2009,15 @@ function buildYotojoroCorral(
   const troughMat = new THREE.MeshStandardMaterial({ color: 0x6b4b30, roughness: 0.9 });
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x3b8ea5, roughness: 0.5 });
 
-  const posts = 14;
+  const posts = 16;
   for (let i = 0; i < posts; i++) {
     if (i === 0 || i === 1) continue; // wide gate opening
     const a = (i / posts) * Math.PI * 2;
     const px = Math.cos(a) * radius;
     const pz = Math.sin(a) * radius;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 1.55, 7), woodMat);
+    // Slight size variation: standard (0.14/1.55) or slightly thicker (0.16/1.55)
+    const thickness = i % 3 === 0 ? 0.16 : 0.14;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(thickness, thickness, 1.55, 7), woodMat);
     post.position.set(px, 0.77, pz);
     post.castShadow = true;
     g.add(post);
