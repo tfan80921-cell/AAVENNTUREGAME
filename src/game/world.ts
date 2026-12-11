@@ -88,6 +88,7 @@ export interface AnimatedAnimal {
   z: number;
   origX: number;
   origZ: number;
+  motherIndex: number;
   phase: number;
   speed: number;
   soundCooldown: number;
