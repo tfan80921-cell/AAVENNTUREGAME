@@ -1430,6 +1430,7 @@ export class KidsDrivingEngine {
       wayuu_child: 1.4,    // Playing: slightly faster
       anteater: 0.8,   // Slow wanderer
     };
+      donkey: 1.1,     // Pack animal: slow-medium
 
     for (let i = 0; i < this.world.animatedAnimals.length; i++) {
       const a = this.world.animatedAnimals[i];
@@ -1446,6 +1447,7 @@ export class KidsDrivingEngine {
             else if (a.kind === 'goat') this.sound.playGoatBleat();
             else if (a.kind === 'chicken') this.sound.playChickenCluck();
             else if (a.kind === 'horse') this.sound.playHorseNeigh();
+            else if (a.kind === 'donkey') this.sound.playGoatBleat();
             else this.sound.playGoatBleat();
             a.soundCooldown = 6.0;
             this.lastAnimalSoundAt = elapsed;

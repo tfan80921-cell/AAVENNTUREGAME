@@ -80,7 +80,7 @@ export interface BalloonItem {
 }
 
 export interface AnimatedAnimal {
-  kind: 'cow' | 'goat' | 'flamingo' | 'iguana' | 'chicken' | 'horse' | 'wayuu_woman' | 'anteater';
+  kind: 'cow' | 'goat' | 'flamingo' | 'iguana' | 'chicken' | 'horse' | 'wayuu_woman' | 'anteater' | 'donkey';
   group: THREE.Group;
   headPivot: THREE.Group;
   tailPivot: THREE.Group;
@@ -3381,3 +3381,71 @@ function buildHorizonHills(
     );
   }
 }
+
+// Donkey (Burro) - similar to goat but with longer ears and different coat pattern
+function buildDonkey(container: THREE.Group, x: number, z: number, yaw: number, scale: number, coatColor: number, shadowTex: THREE.Texture): AnimatedAnimal {
+  const donkey = new THREE.Group();
+  donkey.position.set(x, 0, z);
+  donkey.rotation.y = yaw;
+  donkey.scale.setScalar(scale);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.5 }));
+  sh.rotation.x = -Math.PI / 2;
+  sh.position.y = 0.03;
+  donkey.add(sh);
+  const coatMat = new THREE.MeshStandardMaterial({ color: coatColor, roughness: 0.8 });
+  const maneMat = new THREE.MeshStandardMaterial({ color: 0x4a351a, roughness: 0.7 });
+  const muzzleMat = new THREE.MeshStandardMaterial({ color: 0xe8c0bc, roughness: 0.75 });
+  const hoofMat = new THREE.MeshStandardMaterial({ color: 0x1a140f, roughness: 0.8 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+  // Rounded body
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.72, 8, 12), coatMat);
+  body.rotation.x = Math.PI / 2;
+  body.scale.set(0.98, 1.02, 0.95);
+  body.position.set(0, 0.9, 0);
+  body.castShadow = true;
+  donkey.add(body);
+  // Legs
+  const legCoords = [[-0.25, -0.5], [0.25, -0.5], [-0.25, 0.5], [0.25, 0.5]];
+  for (const [lx, lz] of legCoords) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.4, 6, 8), coatMat);
+    leg.position.set(lx, 0.42, lz);
+    leg.castShadow = true;
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 7), hoofMat);
+    hoof.position.set(lx, 0.08, lz);
+    donkey.add(leg, hoof);
+  }
+  // Head + long ears
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 1.1, 0.6);
+  donkey.add(headPivot);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), coatMat);
+  head.scale.set(1.05, 1.1, 1.0);
+  head.position.set(0, 0.5, 0.3);
+  head.castShadow = true;
+  headPivot.add(head);
+  // Long ears
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.RectangleGeometry(0.15, 0.3), maneMat);
+    ear.position.set(s * 0.35, 0.65, -0.1);
+    ear.rotation.z = s * 0.3;
+    ear.rotation.x = 0.1;
+    headPivot.add(ear);
+  }
+  // Muzzle
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), muzzleMat);
+  muzzle.position.set(0, 0.25, 0.35);
+  muzzle.castShadow = true;
+  headPivot.add(muzzle);
+  // Tail
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 6), coatMat);
+  tail.position.set(-0.4, 0.5, 0);
+  tail.castShadow = true;
+  donkey.add(tail);
+  return {
+    kind: 'donkey',
+    group: donkey,
+    headPivot: donkey.getObjectByName('headPivot') || donkey,
+    tailPivot: donkey,
+    x, z, origX: x, origZ: z,
+    phase: 0, speed: 1.2, soundCooldown: 0, fleeing: false, fleeTimer: 0
+  };
