@@ -1479,6 +1479,26 @@ export class KidsDrivingEngine {
         a.headPivot.rotation.x = Math.sin(elapsed * a.speed * speed + a.phase) * 0.16;
         a.headPivot.rotation.y = Math.sin(elapsed * a.speed * 0.55 + a.phase) * 0.14;
       }
+      // Mother-child behavior: wayuu children follow their mothers
+      if (a.kind === 'wayuu_child' && a.motherIndex >= 0 && a.motherIndex < this.world.animatedAnimals.length) {
+        const mother = this.world.animatedAnimals[a.motherIndex];
+        if (mother && mother.kind === 'wayuu_woman') {
+          // Child follows mother with a small offset (1.5 units away)
+          const offset = 1.5;
+          const dx = mother.x - a.x;
+          const dz = mother.z - a.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.5) {
+            // Move child towards mother, keeping some distance
+            const moveSpeed = 3.0;
+            const targetDist = Math.max(offset, dist);
+            const dxNorm = dx / dist;
+            const dzNorm = dz / dist;
+            a.x += dxNorm * Math.min(moveSpeed * dt, dist - offset);
+            a.z += dzNorm * Math.min(moveSpeed * dt, dist - offset);
+          }
+        }
+      }
       a.tailPivot.rotation.z = Math.sin(elapsed * a.speed * 2.2 + a.phase) * 0.24;
 
       if (a.soundCooldown > 0) {
