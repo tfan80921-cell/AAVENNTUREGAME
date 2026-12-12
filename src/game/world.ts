@@ -63,22 +63,6 @@ export interface CloudItem {
   baseZ: number;
 }
 
-export interface BalloonItem {
-  /** Index into WorldData.balloonMesh InstancedMesh */
-  index: number;
-  x: number;
-  baseY: number;
-  z: number;
-  points: number;
-  color: number;
-  collected: boolean;
-  respawnTimer: number;
-  phase: number;
-  scale: number;
-  /** Base scale (super balloons larger) */
-  baseScale: number;
-}
-
 export interface AnimatedAnimal {
   kind: 'cow' | 'goat' | 'goat_kid' | 'flamingo' | 'iguana' | 'chicken' | 'horse' | 'wayuu_woman' | 'wayuu_child' | 'anteater' | 'donkey';
   group: THREE.Group;
@@ -94,14 +78,6 @@ export interface AnimatedAnimal {
   soundCooldown: number;
   fleeing: boolean;
   fleeTimer: number;
-}
-
-export interface AnimatedSnake {
-  group: THREE.Group;
-  headPivot: THREE.Group;
-  tailPivot: THREE.Group;
-  baseYaw: number;
-  phase: number;
 }
 
 export type BirdSpecies = 'meadow_hawk' | 'bluebird' | 'flamingo' | 'cardinal' | 'seagull' | 'macaw';
@@ -136,17 +112,10 @@ export interface WorldData {
   boundaryRadius: number;
   ramps: RampDef[];
   obstacles: ObstacleDef[];
-  coins: CoinItem[];
-  /** Single draw-call golden star-coins */
-  coinMesh: THREE.InstancedMesh;
-  balloons: BalloonItem[];
-  /** Single draw-call balloons */
-  balloonMesh: THREE.InstancedMesh;
   arches: ArchItem[];
   clouds: CloudItem[];
   windmillBlades: THREE.Group | null;
   animatedAnimals: AnimatedAnimal[];
-  animatedSnakes: AnimatedSnake[];
   animatedBirds: AnimatedBird[];
   animatedWaves: AnimatedWave[];
   getGroundHeight: (x: number, z: number) => { y: number; onRamp: boolean; rampLaunchBoost: number };
@@ -408,138 +377,8 @@ export function buildWorld(
     arches.push({ x: -24, z: -14, yaw: Math.PI * 0.3, radius: 5.8, cooldown: 0 });
   }
 
-  // 7. Spinning Golden Star-Coins (InstancedMesh — 1 draw call)
-  const coins: CoinItem[] = [];
-  const coinPositions: { x: number; y: number; z: number; phase: number }[] = [];
-
-  const queueCoin = (x: number, y: number, z: number, phase: number) => {
-    coinPositions.push({ x, y, z, phase });
-  };
-
-  for (let i = 0; i < 20; i++) {
-    const t = (0.14 + i * 0.044) % 1;
-    const pt = trackCurve.getPointAt(t);
-    queueCoin(pt.x, 1.55, pt.z, i * 0.6);
-  }
-  for (let i = 0; i < ramps.length; i++) {
-    const r = ramps[i];
-    const fx = Math.sin(r.yaw);
-    const fz = Math.cos(r.yaw);
-    queueCoin(r.x + fx * (r.length * 0.42), r.height + 1.9, r.z + fz * (r.length * 0.42), i * 1.1);
-    queueCoin(r.x + fx * (r.length * 0.88), r.height + 2.4, r.z + fz * (r.length * 0.88), i * 1.1 + 0.5);
-  }
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    queueCoin(4 + Math.cos(a) * 14, 1.55, -22 + Math.sin(a) * 14, i * 0.8);
-  }
-
-  // Shared star geometry: outer rim disc + inner octahedron star (merged via group baked into instances as single octahedron star for perf)
-  const coinGeo = new THREE.OctahedronGeometry(0.95, 0);
-  // Coins: single shared Standard material (few instances, OK to keep slight metal)
-  const coinMat = new THREE.MeshStandardMaterial({
-    color: 0xd4a428,
-    roughness: 0.55,
-    metalness: 0.3,
-    emissive: 0x5a3a08,
-    emissiveIntensity: 0.12,
-    envMapIntensity: 0.15,
-  });
-  const coinMesh = new THREE.InstancedMesh(coinGeo, coinMat, coinPositions.length);
-  coinMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  coinMesh.castShadow = true;
-  coinMesh.frustumCulled = false;
-  const _coinDummy = new THREE.Object3D();
-  for (let i = 0; i < coinPositions.length; i++) {
-    const c = coinPositions[i];
-    _coinDummy.position.set(c.x, c.y, c.z);
-    _coinDummy.scale.setScalar(1);
-    _coinDummy.rotation.set(0, c.phase, 0);
-    _coinDummy.updateMatrix();
-    coinMesh.setMatrixAt(i, _coinDummy.matrix);
-    coins.push({
-      index: i,
-      x: c.x,
-      baseY: c.y,
-      z: c.z,
-      collected: false,
-      respawnTimer: 0,
-      phase: c.phase,
-      scale: 1,
-    });
-  }
-  coinMesh.instanceMatrix.needsUpdate = true;
-  container.add(coinMesh);
-
-  // 7b. Floating Colorful Balloons (InstancedMesh — 1 draw call)
-  const balloons: BalloonItem[] = [];
-  const balloonColors = [0xe64956, 0x2a96d6, 0xeba823, 0x8d57cf, 0x45ab4e, 0xe66fa3];
-  const balloonDefs: { x: number; y: number; z: number; color: number; points: number; phase: number }[] = [];
-
-  const queueBalloon = (x: number, y: number, z: number, color: number, points: number, phase: number) => {
-    balloonDefs.push({ x, y, z, color, points, phase });
-  };
-
-  for (let i = 0; i < ramps.length; i++) {
-    const r = ramps[i];
-    const fx = Math.sin(r.yaw);
-    const fz = Math.cos(r.yaw);
-    const rx = fz;
-    const rz = -fx;
-
-    const arcDefs = [
-      { distMult: 0.74, side: -1.1, heightAdd: 2.8, pts: 3 },
-      { distMult: 1.18, side: 0.0, heightAdd: 3.9, pts: 5 },
-      { distMult: 1.62, side: 1.1, heightAdd: 3.25, pts: 3 },
-    ];
-    arcDefs.forEach((def, bidx) => {
-      const bx = r.x + fx * (r.length * def.distMult) + rx * def.side;
-      const bz = r.z + fz * (r.length * def.distMult) + rz * def.side;
-      const by = r.height + def.heightAdd;
-      const color = balloonColors[(i * 3 + bidx) % balloonColors.length];
-      queueBalloon(bx, by, bz, color, def.pts, i * 1.4 + bidx * 1.1);
-    });
-  }
-
-  const balloonGeo = new THREE.SphereGeometry(1.12, 14, 12);
-  // White base + instanceColor (no unique materials / maps per balloon)
-  const balloonMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const balloonMesh = new THREE.InstancedMesh(balloonGeo, balloonMat, Math.max(1, balloonDefs.length));
-  balloonMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  balloonMesh.castShadow = true;
-  balloonMesh.frustumCulled = false;
-  const _balDummy = new THREE.Object3D();
-  const _balCol = new THREE.Color();
-  for (let i = 0; i < balloonDefs.length; i++) {
-    const b = balloonDefs[i];
-    const baseScale = b.points >= 5 ? 1.18 : 1.0;
-    _balDummy.position.set(b.x, b.y, b.z);
-    _balDummy.scale.set(0.96 * baseScale, 1.18 * baseScale, 0.96 * baseScale);
-    _balDummy.rotation.set(0, 0, 0);
-    _balDummy.updateMatrix();
-    balloonMesh.setMatrixAt(i, _balDummy.matrix);
-    _balCol.setHex(b.color);
-    balloonMesh.setColorAt(i, _balCol);
-    balloons.push({
-      index: i,
-      x: b.x,
-      baseY: b.y,
-      z: b.z,
-      points: b.points,
-      color: b.color,
-      collected: false,
-      respawnTimer: 0,
-      phase: b.phase,
-      scale: 1,
-      baseScale,
-    });
-  }
-  balloonMesh.instanceMatrix.needsUpdate = true;
-  if (balloonMesh.instanceColor) balloonMesh.instanceColor.needsUpdate = true;
-  container.add(balloonMesh);
-
   const obstacles: ObstacleDef[] = [];
   const animatedAnimals: AnimatedAnimal[] = [];
-  const animatedSnakes: AnimatedSnake[] = [];
   const animatedBirds: AnimatedBird[] = [];
   const animatedWaves: AnimatedWave[] = [];
   let windmillBlades: THREE.Group | null = null;
@@ -887,28 +726,6 @@ export function buildWorld(
         const anim = buildIguana(container, ig.x, ig.z, ig.yaw, ig.scale, ig.emerald, textures.contactShadow);
         anim.phase = idx * 0.85;
         animatedAnimals.push(anim);
-      }
-    });
-
-    // Culebras de La Guajira (colorful banded coral & desert boa snakes slithering in sunny sand clearings!)
-    const snakeSpots: { x: number; z: number; yaw: number; scale: number; variant: 'coral' | 'desert' }[] = [
-      { x: -30, z: 46, yaw: 0.4, scale: 1.28, variant: 'coral' },
-      { x: -4, z: 53, yaw: -1.2, scale: 1.3, variant: 'desert' },
-      { x: 36, z: 44, yaw: 1.8, scale: 1.25, variant: 'coral' },
-      { x: 66, z: 18, yaw: -2.2, scale: 1.32, variant: 'desert' },
-      { x: 54, z: -42, yaw: 0.6, scale: 1.26, variant: 'coral' },
-      { x: 24, z: -58, yaw: -0.8, scale: 1.3, variant: 'desert' },
-      { x: -18, z: -56, yaw: 2.3, scale: 1.28, variant: 'coral' },
-      { x: -58, z: -44, yaw: 1.1, scale: 1.24, variant: 'desert' },
-      { x: -68, z: 6, yaw: -0.3, scale: 1.3, variant: 'coral' },
-      { x: -48, z: 44, yaw: 2.7, scale: 1.26, variant: 'desert' },
-      { x: 2, z: -8, yaw: -1.7, scale: 1.28, variant: 'coral' },
-    ];
-    snakeSpots.forEach((sn, idx) => {
-      if (distToTrack(sn.x, sn.z) > trackWidth * 0.5 + 1.3) {
-        const anim = buildSnake(container, sn.x, sn.z, sn.yaw, sn.scale, sn.variant, textures.contactShadow);
-        anim.phase = idx * 0.95;
-        animatedSnakes.push(anim);
       }
     });
 
@@ -1503,15 +1320,10 @@ export function buildWorld(
     boundaryRadius,
     ramps,
     obstacles,
-    coins,
-    coinMesh,
-    balloons,
-    balloonMesh,
     arches,
     clouds,
     windmillBlades,
     animatedAnimals,
-    animatedSnakes,
     animatedBirds,
     animatedWaves,
     getGroundHeight,
@@ -2664,95 +2476,6 @@ function buildIguana(
 
   container.add(ig);
   return { kind: 'iguana', group: ig, headPivot, tailPivot, x, z, origX: x, origZ: z, phase: 0, speed: 1.9, soundCooldown: 0, fleeing: false, fleeTimer: 0 };
-}
-
-// Detailed Colorful La Guajira Culebra / Snake (S-curved banded body + raised alert head!)
-function buildSnake(
-  container: THREE.Group,
-  x: number,
-  z: number,
-  yaw: number,
-  scale: number,
-  variant: 'coral' | 'desert',
-  shadowTex: THREE.Texture
-): AnimatedSnake {
-  const sn = new THREE.Group();
-  sn.position.set(x, 0, z);
-  sn.rotation.y = yaw;
-  sn.scale.setScalar(scale);
-
-  const sh = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.8, 2.8),
-    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.44 })
-  );
-  sh.rotation.x = -Math.PI / 2;
-  sh.position.y = 0.03;
-  sn.add(sh);
-
-  const matA = new THREE.MeshStandardMaterial({
-    color: variant === 'coral' ? 0xd9413b : 0xb57b3b,
-    roughness: 0.72,
-  });
-  const matB = new THREE.MeshStandardMaterial({
-    color: variant === 'coral' ? 0xf2dfc2 : 0x4b5c34,
-    roughness: 0.76,
-  });
-  const matC = new THREE.MeshStandardMaterial({
-    color: variant === 'coral' ? 0x1e242c : 0xe0b254,
-    roughness: 0.76,
-  });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
-  const tongueMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 });
-
-  // Sinuous S-curved body segments along the sand
-  const segCount = 10;
-  for (let i = 0; i < segCount; i++) {
-    const t = i / (segCount - 1);
-    const radius = 0.18 - t * 0.085;
-    const sx = Math.sin(t * Math.PI * 2.2) * 0.48;
-    const sz = 0.6 - t * 1.9;
-    const sy = radius + (i === 0 ? 0.14 : 0.02);
-    const mat = i % 3 === 0 ? matA : i % 3 === 1 ? matB : matC;
-    const seg = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 9), mat);
-    seg.scale.set(1.05, 0.88, 1.35);
-    seg.position.set(sx, sy, sz);
-    seg.castShadow = true;
-    sn.add(seg);
-  }
-
-  // Raised alert neck & head
-  const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.34, 0.68);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.38, 8), matA);
-  neck.position.set(0, 0.14, 0.08);
-  neck.rotation.x = 0.35;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), matA);
-  head.scale.set(1.15, 0.76, 1.35);
-  head.position.set(0, 0.32, 0.22);
-  head.castShadow = true;
-  headPivot.add(neck, head);
-
-  for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 7, 7), eyeMat);
-    eye.position.set(s * 0.16, 0.38, 0.32);
-    headPivot.add(eye);
-  }
-  const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.02, 0.22), tongueMat);
-  tongue.position.set(0, 0.29, 0.52);
-  headPivot.add(tongue);
-  sn.add(headPivot);
-
-  // Curled tail tip pivot
-  const tailPivot = new THREE.Group();
-  tailPivot.position.set(Math.sin(Math.PI * 2.2) * 0.48, 0.1, -1.32);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.36, 7), matC);
-  tip.rotation.x = -Math.PI / 2.2;
-  tip.position.set(0, 0.04, -0.16);
-  tailPivot.add(tip);
-  sn.add(tailPivot);
-
-  container.add(sn);
-  return { group: sn, headPivot, tailPivot, baseYaw: yaw, phase: 0 };
 }
 
 // Flying Regional Birds (Flamingos, Cardinals, Hawks, Bluebirds, Seagulls, Macaws)

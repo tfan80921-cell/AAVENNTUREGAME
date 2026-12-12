@@ -1583,15 +1583,6 @@ export class KidsDrivingEngine {
       }
     }
 
-    // Sinuous slither motion for Guajira snakes!
-    for (let i = 0; i < this.world.animatedSnakes.length; i++) {
-      const s = this.world.animatedSnakes[i];
-      s.group.rotation.y = s.baseYaw + Math.sin(elapsed * 1.4 + s.phase) * 0.08;
-      s.headPivot.rotation.y = Math.sin(elapsed * 2.8 + s.phase) * 0.28;
-      s.headPivot.rotation.x = Math.sin(elapsed * 3.4 + s.phase) * 0.1;
-      s.tailPivot.rotation.y = Math.sin(elapsed * 4.2 + s.phase) * 0.34;
-    }
-
     // Regional flying birds with smooth flapping wings & coastal seagull/songbird calls!
     for (let i = 0; i < this.world.animatedBirds.length; i++) {
       const b = this.world.animatedBirds[i];
@@ -1634,118 +1625,6 @@ export class KidsDrivingEngine {
       if (c.group.position.x > 160) c.group.position.x = -160;
     }
 
-    // Animate & check Golden Star-Coins (InstancedMesh)
-    {
-      const coinMesh = this.world.coinMesh;
-      let coinMatricesDirty = false;
-      for (let i = 0; i < this.world.coins.length; i++) {
-        const coin = this.world.coins[i];
-        if (coin.collected) {
-          coin.respawnTimer -= dt;
-          if (coin.respawnTimer <= 0) {
-            coin.collected = false;
-            coin.scale = 0.05;
-            coinMatricesDirty = true;
-          }
-          continue;
-        }
-
-        if (coin.scale < 1) {
-          coin.scale = Math.min(1, coin.scale + dt * 3.5);
-        }
-
-        const bobY = coin.baseY + Math.sin(elapsed * 2.8 + coin.phase) * 0.28;
-        const rotY = elapsed * 2.3 + coin.phase;
-
-        _weatherDummy.position.set(coin.x, bobY, coin.z);
-        _weatherDummy.rotation.set(0.35, rotY, 0.15);
-        _weatherDummy.scale.setScalar(coin.scale);
-        _weatherDummy.updateMatrix();
-        coinMesh.setMatrixAt(coin.index, _weatherDummy.matrix);
-        coinMatricesDirty = true;
-
-        const dx = this.pos.x - coin.x;
-        const dz = this.pos.z - coin.z;
-        const dy = this.pos.y + 1.1 - bobY;
-        if (dx * dx + dz * dz < 9.6 && Math.abs(dy) < 3.4) {
-          coin.collected = true;
-          coin.respawnTimer = 16;
-          // Hide instance by scaling to ~0
-          coin.scale = 0;
-          _weatherDummy.position.set(coin.x, -999, coin.z);
-          _weatherDummy.scale.setScalar(0.001);
-          _weatherDummy.updateMatrix();
-          coinMesh.setMatrixAt(coin.index, _weatherDummy.matrix);
-          this.score += 1;
-          this.sound.playCoin();
-          this.spawnBurst(coin.x, coin.baseY, coin.z, 10);
-        console.log(`Score +1, total: ${this.score}`);
-          this.callbacks.onScoreChange(this.score, 1, '+1 ⭐');
-        }
-      }
-      if (coinMatricesDirty) {
-        coinMesh.instanceMatrix.needsUpdate = true;
-      }
-    }
-
-    // Animate & check Floating Balloons (InstancedMesh)
-    {
-      const balloonMesh = this.world.balloonMesh;
-      let balDirty = false;
-      for (let i = 0; i < this.world.balloons.length; i++) {
-        const balloon = this.world.balloons[i];
-        if (balloon.collected) {
-          balloon.respawnTimer -= dt;
-          if (balloon.respawnTimer <= 0) {
-            balloon.collected = false;
-            balloon.scale = 0.05;
-            balDirty = true;
-          }
-          continue;
-        }
-
-        if (balloon.scale < 1) {
-          balloon.scale = Math.min(1, balloon.scale + dt * 3.2);
-        }
-
-        const bobY = balloon.baseY + Math.sin(elapsed * 2.1 + balloon.phase) * 0.38;
-        const rotZ = Math.sin(elapsed * 1.5 + balloon.phase) * 0.08;
-        const rotY = elapsed * 0.7 + balloon.phase;
-        const s = balloon.scale * balloon.baseScale;
-
-        _weatherDummy.position.set(balloon.x, bobY, balloon.z);
-        _weatherDummy.rotation.set(0, rotY, rotZ);
-        _weatherDummy.scale.set(0.96 * s, 1.18 * s, 0.96 * s);
-        _weatherDummy.updateMatrix();
-        balloonMesh.setMatrixAt(balloon.index, _weatherDummy.matrix);
-        balDirty = true;
-
-        const dx = this.pos.x - balloon.x;
-        const dz = this.pos.z - balloon.z;
-        const dy = this.pos.y + 1.25 - bobY;
-        if (dx * dx + dz * dz < 11.5 && Math.abs(dy) < 2.85) {
-          balloon.collected = true;
-          balloon.respawnTimer = 18;
-          balloon.scale = 0;
-          _weatherDummy.position.set(balloon.x, -999, balloon.z);
-          _weatherDummy.scale.setScalar(0.001);
-          _weatherDummy.updateMatrix();
-          balloonMesh.setMatrixAt(balloon.index, _weatherDummy.matrix);
-          this.score += balloon.points;
-          this.sound.playBalloon();
-          this.spawnBurst(balloon.x, bobY, balloon.z, 16, balloon.color);
-          const label =
-            balloon.points >= 5
-              ? `+${balloon.points} 🎈 ¡Súper!`
-              : `+${balloon.points} 🎈 ¡Globo!`;
-          this.callbacks.onScoreChange(this.score, balloon.points, label);
-        }
-      }
-      if (balDirty) {
-        balloonMesh.instanceMatrix.needsUpdate = true;
-      }
-    }
-
     // Check Celebration Arches
     for (let i = 0; i < this.world.arches.length; i++) {
       const arch = this.world.arches[i];
@@ -1774,16 +1653,6 @@ export class KidsDrivingEngine {
       this.levelUp();
     }
     this.callbacks.onScoreChange(this.score, 10, '+10 ⭐');
-  }
-
-  addCoin(): void {
-    this.coinsCollected++;
-    this.experience += 5;
-    this.score += 5;
-    if (this.experience >= this.experienceToNextLevel) {
-      this.levelUp();
-    }
-    this.callbacks.onScoreChange(this.score, 5, '+5 🪙');
   }
 
   addStunt(points: number): void {
