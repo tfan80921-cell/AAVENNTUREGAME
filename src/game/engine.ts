@@ -357,8 +357,8 @@ export class KidsDrivingEngine {
     // Optional KTX2: replace procedural albedos when public/textures/*.ktx2 exist
     void initKTX2Loader(this.renderer)
       .then(() => enhanceTexturesWithKTX2(this.textures, maxAniso, this.worldGroup))
-      .catch(() => {
-        /* transcoder optional — procedural stays active */
+      .catch((error: unknown) => {
+        console.warn('Optional KTX2 textures could not be loaded; keeping procedural textures.', error);
       });
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);

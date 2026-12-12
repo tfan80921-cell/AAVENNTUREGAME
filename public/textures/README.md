@@ -26,4 +26,6 @@ O con basisu:
 basisu -ktx2 -uastc grass.png
 ```
 
-Copia el `.ktx2` a esta carpeta. El loader está en `src/game/ktx2.ts`.
+Copia el `.ktx2` a esta carpeta y añade su nombre (sin extensión) a
+`ktx2-manifest.json`. Así el navegador solo solicita texturas que existen. El
+loader está en `src/game/ktx2.ts`.

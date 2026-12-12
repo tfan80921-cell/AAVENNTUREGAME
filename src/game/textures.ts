@@ -529,6 +529,12 @@ export async function enhanceTexturesWithKTX2(
   maxAnisotropy: number,
   root?: THREE.Object3D
 ): Promise<void> {
+  const manifestResponse = await fetch('/textures/ktx2-manifest.json');
+  if (!manifestResponse.ok) {
+    throw new Error(`Failed to load KTX2 manifest: HTTP ${manifestResponse.status}`);
+  }
+  const availableTextures = new Set((await manifestResponse.json()) as string[]);
+
   const jobs: {
     key: 'grass' | 'road' | 'desertSand' | 'guajiraRoad' | 'coastalSand' | 'coastalRoad' | 'wayuuPattern';
     name: string;
@@ -562,7 +568,7 @@ export async function enhanceTexturesWithKTX2(
   };
 
   await Promise.all(
-    jobs.map(async (job) => {
+    jobs.filter((job) => availableTextures.has(job.name)).map(async (job) => {
       const tex = await tryLoadKTX2(job.name, {
         anisotropy: maxAnisotropy,
         repeat: job.repeat,
