@@ -80,7 +80,7 @@ export interface BalloonItem {
 }
 
 export interface AnimatedAnimal {
-  kind: 'cow' | 'goat' | 'flamingo' | 'iguana' | 'chicken' | 'horse' | 'wayuu_woman' | 'wayuu_child' | 'anteater' | 'donkey';
+  kind: 'cow' | 'goat' | 'goat_kid' | 'flamingo' | 'iguana' | 'chicken' | 'horse' | 'wayuu_woman' | 'wayuu_child' | 'anteater' | 'donkey';
   group: THREE.Group;
   headPivot: THREE.Group;
   tailPivot: THREE.Group;
@@ -787,6 +787,7 @@ export function buildWorld(
         { dist: 3.5, dtOffset: 0.004, scale: 0.98, yaw: -0.45 },
         { dist: 4.2, dtOffset: 0.014, scale: 1.02, yaw: 0.35 },
       ];
+      const motherIndices: number[] = [];
       herdOffsets.forEach((ho, i) => {
         const spot = roadAnimalSpot(herd.t + ho.dtOffset, herd.side, ho.dist);
         const anim = buildGoat(
@@ -800,8 +801,32 @@ export function buildWorld(
         );
         anim.phase = hIdx * 1.4 + i * 0.6;
         anim.soundCooldown = 1.0 + i * 0.4;
+        motherIndices.push(animatedAnimals.length);
         animatedAnimals.push(anim);
         obstacles.push({ x: spot.x, z: spot.z, radius: 1.25 * ho.scale });
+      });
+
+      const kidOffsets = [
+        { dist: 2.5, dtOffset: -0.001, scale: 0.66, yaw: -0.2, mother: 0 },
+        { dist: 5.2, dtOffset: 0.01, scale: 0.7, yaw: 0.25, mother: 2 },
+      ];
+      kidOffsets.forEach((kid, i) => {
+        const spot = roadAnimalSpot(herd.t + kid.dtOffset, herd.side, kid.dist);
+        const anim = buildGoat(
+          container,
+          spot.x,
+          spot.z,
+          spot.yawToRoad + kid.yaw,
+          kid.scale,
+          goatColors[(hIdx * 3 + i + 1) % goatColors.length],
+          textures.contactShadow,
+          true,
+          motherIndices[kid.mother]
+        );
+        anim.phase = hIdx * 1.7 + i * 0.8;
+        anim.soundCooldown = 1.8 + i * 0.4;
+        animatedAnimals.push(anim);
+        obstacles.push({ x: spot.x, z: spot.z, radius: 0.9 * kid.scale });
       });
     });
 
@@ -2243,7 +2268,9 @@ function buildGoat(
   yaw: number,
   scale: number,
   coatColor: number,
-  shadowTex: THREE.Texture
+  shadowTex: THREE.Texture,
+  isKid = false,
+  motherIndex?: number
 ): AnimatedAnimal {
   const goat = new THREE.Group();
   goat.position.set(x, 0, z);
@@ -2314,10 +2341,12 @@ function buildGoat(
   snout.position.set(0, 0.34, 0.53);
   headPivot.add(snout);
 
-  const beard = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.28, 7), trimMat);
-  beard.position.set(0, 0.14, 0.48);
-  beard.rotation.x = Math.PI + 0.15;
-  headPivot.add(beard);
+  if (!isKid) {
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.28, 7), trimMat);
+    beard.position.set(0, 0.14, 0.48);
+    beard.rotation.x = Math.PI + 0.15;
+    headPivot.add(beard);
+  }
 
   for (const s of [-1, 1]) {
     // Long drooping Guajira goat ears
@@ -2327,16 +2356,18 @@ function buildGoat(
     ear.rotation.x = 0.2;
     headPivot.add(ear);
 
-    // 2-segment gracefully curved horns sweeping back
-    const h1 = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.062, 0.24, 7), hornMat);
-    h1.position.set(s * 0.12, 0.65, 0.18);
-    h1.rotation.x = -0.58;
-    h1.rotation.z = -s * 0.18;
-    const h2 = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.22, 7), hornMat);
-    h2.position.set(s * 0.17, 0.78, 0.03);
-    h2.rotation.x = -1.15;
-    h2.rotation.z = -s * 0.25;
-    headPivot.add(h1, h2);
+    if (!isKid) {
+      // 2-segment gracefully curved horns sweeping back
+      const h1 = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.062, 0.24, 7), hornMat);
+      h1.position.set(s * 0.12, 0.65, 0.18);
+      h1.rotation.x = -0.58;
+      h1.rotation.z = -s * 0.18;
+      const h2 = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.22, 7), hornMat);
+      h2.position.set(s * 0.17, 0.78, 0.03);
+      h2.rotation.x = -1.15;
+      h2.rotation.z = -s * 0.25;
+      headPivot.add(h1, h2);
+    }
 
     const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), whiteMat);
     sclera.position.set(s * 0.18, 0.47, 0.4);
@@ -2356,7 +2387,22 @@ function buildGoat(
   goat.add(tailPivot);
 
   container.add(goat);
-  return { kind: 'goat', group: goat, headPivot, tailPivot, x, z, origX: x, origZ: z, phase: 0, speed: 2.1, soundCooldown: 0, fleeing: false, fleeTimer: 0 };
+  return {
+    kind: isKid ? 'goat_kid' : 'goat',
+    group: goat,
+    headPivot,
+    tailPivot,
+    x,
+    z,
+    origX: x,
+    origZ: z,
+    ...(isKid && motherIndex !== undefined ? { motherIndex } : {}),
+    phase: 0,
+    speed: isKid ? 2.4 : 2.1,
+    soundCooldown: 0,
+    fleeing: false,
+    fleeTimer: 0,
+  };
 }
 
 // Solitary Guajira Oso Hormiguero (Anteater)

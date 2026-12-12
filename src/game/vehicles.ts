@@ -5,6 +5,7 @@ export interface VehicleVisual {
   bodyTilt: THREE.Group;
   spinWheels: THREE.Object3D[];
   steerPivots: THREE.Object3D[];
+  walkPivots?: THREE.Group[];
   brakeLightMat: THREE.MeshStandardMaterial;
   shadowMesh: THREE.Mesh;
   riderPivot?: THREE.Group;
@@ -1162,5 +1163,124 @@ export function buildMotoModel(shadowTex: THREE.Texture): VehicleVisual {
     riderPivot,
     leftKneePivot,
     rightKneePivot,
+  };
+}
+
+export function buildDonkeyModel(shadowTex: THREE.Texture): VehicleVisual {
+  const root = new THREE.Group();
+  const bodyTilt = new THREE.Group();
+  root.add(bodyTilt);
+
+  const coatMat = new THREE.MeshStandardMaterial({ color: 0x80552f, roughness: 0.86 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x39291f, roughness: 0.8 });
+  const muzzleMat = new THREE.MeshStandardMaterial({ color: 0xb77b70, roughness: 0.78 });
+  const hoofMat = new THREE.MeshStandardMaterial({ color: 0x211a16, roughness: 0.9 });
+  const blanketMat = new THREE.MeshStandardMaterial({ color: 0xd79c3c, roughness: 0.82 });
+  const saddleMat = new THREE.MeshStandardMaterial({ color: 0x402b20, roughness: 0.76 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.45 });
+  const brakeLightMat = new THREE.MeshStandardMaterial({
+    color: 0xb82424,
+    emissive: 0xff1c1c,
+    emissiveIntensity: 0.12,
+    roughness: 0.38,
+  });
+
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.78, 8, 12), coatMat);
+  body.rotation.x = Math.PI / 2;
+  body.position.set(0, 0.98, 0);
+  body.castShadow = true;
+  bodyTilt.add(body);
+
+  const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.48, 7, 10), coatMat);
+  neck.position.set(0, 1.15, 0.43);
+  neck.rotation.x = 0.72;
+  neck.castShadow = true;
+  bodyTilt.add(neck);
+
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 1.36, 0.66);
+  bodyTilt.add(headPivot);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.29, 14, 12), coatMat);
+  head.scale.set(0.92, 1.08, 1.1);
+  head.position.set(0, 0.16, 0.08);
+  head.castShadow = true;
+  headPivot.add(head);
+
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), muzzleMat);
+  muzzle.scale.set(0.95, 0.72, 1.12);
+  muzzle.position.set(0, 0.04, 0.36);
+  headPivot.add(muzzle);
+
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.34, 5, 8), darkMat);
+    ear.position.set(side * 0.17, 0.52, -0.02);
+    ear.rotation.z = side * -0.14;
+    ear.castShadow = true;
+    headPivot.add(ear);
+
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeMat);
+    eye.position.set(side * 0.24, 0.22, 0.2);
+    headPivot.add(eye);
+  }
+
+  const walkPivots: THREE.Group[] = [];
+  const legPositions: [number, number][] = [
+    [-0.28, 0.54],
+    [0.28, 0.54],
+    [-0.28, -0.54],
+    [0.28, -0.54],
+  ];
+  for (const [x, z] of legPositions) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(x, 0.78, z);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.43, 6, 8), coatMat);
+    leg.position.y = -0.25;
+    leg.castShadow = true;
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.13, 8), hoofMat);
+    hoof.position.y = -0.54;
+    hoof.castShadow = true;
+    legPivot.add(leg, hoof);
+    bodyTilt.add(legPivot);
+    walkPivots.push(legPivot);
+  }
+
+  const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.12, 0.78), blanketMat);
+  blanket.position.set(0, 1.42, -0.04);
+  blanket.castShadow = true;
+  bodyTilt.add(blanket);
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.56), saddleMat);
+  saddle.position.set(0, 1.54, -0.04);
+  saddle.castShadow = true;
+  bodyTilt.add(saddle);
+
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.32, 5, 7), coatMat);
+  tail.position.set(0, 0.88, -0.62);
+  tail.rotation.x = -0.28;
+  bodyTilt.add(tail);
+
+  const brakeLight = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), brakeLightMat);
+  brakeLight.position.set(0, 1.03, -0.58);
+  bodyTilt.add(brakeLight);
+
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: shadowTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.86,
+  });
+  const shadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 4.2), shadowMat);
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.y = 0.06;
+  root.add(shadowMesh);
+
+  return {
+    root,
+    bodyTilt,
+    spinWheels: [],
+    steerPivots: [headPivot],
+    walkPivots,
+    brakeLightMat,
+    shadowMesh,
   };
 }

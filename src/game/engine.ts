@@ -7,7 +7,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SoundEngine, VehicleType } from './audio';
 import { createProceduralTextures, enhanceTexturesWithKTX2 } from './textures';
 import { initKTX2Loader, disposeKTX2Loader } from './ktx2';
-import { buildCarModel, buildMotoModel, VehicleVisual } from './vehicles';
+import { buildCarModel, buildDonkeyModel, buildMotoModel, VehicleVisual } from './vehicles';
 import { buildWorld, TrackId } from './world';
 
 export type { TrackId };
@@ -98,6 +98,20 @@ const VEHICLE_SPECS = {
     jumpBoost: 14.0,
     camDist: 10.6,
     camHeight: 5.2,
+  },
+  donkey: {
+    maxSpeed: 16,
+    maxReverse: -5,
+    accel: 7.5,
+    brakeDecel: 22,
+    coastDrag: 11.5,
+    turnRate: 2.2,
+    leanMult: 0.12,
+    pitchAccel: -0.12,
+    collisionRadius: 1.45,
+    jumpBoost: 9.5,
+    camDist: 9.5,
+    camHeight: 4.6,
   },
 } as const;
 
@@ -194,6 +208,7 @@ export class KidsDrivingEngine {
   private world: ReturnType<typeof buildWorld>;
   private carVisual: VehicleVisual;
   private motoVisual: VehicleVisual;
+  private donkeyVisual: VehicleVisual;
   private vehicleContainer: THREE.Group;
 
   private trackId: TrackId = 'guajira';
@@ -368,8 +383,10 @@ export class KidsDrivingEngine {
     this.vehicleContainer = new THREE.Group();
     this.carVisual = buildCarModel(this.textures.contactShadow);
     this.motoVisual = buildMotoModel(this.textures.contactShadow);
+    this.donkeyVisual = buildDonkeyModel(this.textures.contactShadow);
     this.motoVisual.root.visible = false;
-    this.vehicleContainer.add(this.carVisual.root, this.motoVisual.root);
+    this.donkeyVisual.root.visible = false;
+    this.vehicleContainer.add(this.carVisual.root, this.motoVisual.root, this.donkeyVisual.root);
     this.scene.add(this.vehicleContainer);
 
     // Shared particle geometries + instanced spark pool
@@ -561,6 +578,7 @@ export class KidsDrivingEngine {
     this.activeVehicle = type;
     this.carVisual.root.visible = type === 'car';
     this.motoVisual.root.visible = type === 'moto';
+    this.donkeyVisual.root.visible = type === 'donkey';
     this.bounceScale = 1.2;
     this.spawnBurst(this.pos.x, this.pos.y + 1.4, this.pos.z, 14);
     this.sound.playSwitch(type);
@@ -891,7 +909,12 @@ export class KidsDrivingEngine {
 
   private updatePhysics(dt: number, elapsed: number): void {
     const spec = VEHICLE_SPECS[this.activeVehicle];
-    const visual = this.activeVehicle === 'car' ? this.carVisual : this.motoVisual;
+    const visual =
+      this.activeVehicle === 'car'
+        ? this.carVisual
+        : this.activeVehicle === 'moto'
+          ? this.motoVisual
+          : this.donkeyVisual;
 
     // 0. Update Nitro / Turbo Timers
     if (this.nitroActiveTimer > 0) {
@@ -1180,6 +1203,14 @@ export class KidsDrivingEngine {
 
     // Independent wheel spin: during high moto wheelies rear drive tire accelerates while lifted front wheel coasts slower
     const wheelSpinDelta = (this.speed * dt) / 0.5;
+    if (visual.walkPivots) {
+      const gaitSpeed = 3 + Math.abs(this.speed) * 0.45;
+      const gaitAmount = Math.min(0.42, Math.abs(this.speed) * 0.035);
+      visual.walkPivots.forEach((pivot, index) => {
+        const diagonal = index === 0 || index === 3 ? 1 : -1;
+        pivot.rotation.x = Math.sin(elapsed * gaitSpeed) * gaitAmount * diagonal;
+      });
+    }
     if (this.activeVehicle === 'moto' && visual.spinWheels.length >= 2) {
       const frontWheelAirFactor = this.pitchSmoothed < -0.22 ? 0.38 : 1.0;
       const rearDriveFactor = isNitro && this.grounded ? 1.18 : 1.0;
@@ -1462,6 +1493,7 @@ export class KidsDrivingEngine {
     const kindSpeeds = {
       cow: 1.1,      // Grazing animals: slow
       goat: 1.3,     // Mountain animals: medium
+      goat_kid: 1.55,
       flamingo: 0.9, // Wading birds: slow
       iguana: 0.7,   // Reptile: very slow
       chicken: 1.6,  // Scratching: fast
@@ -1483,7 +1515,7 @@ export class KidsDrivingEngine {
           a.fleeTimer = 2.5;
           if (a.soundCooldown <= 0 && elapsed - this.lastAnimalSoundAt > 2.0) {
             if (a.kind === 'cow') this.sound.playCowMoo();
-            else if (a.kind === 'goat') this.sound.playGoatBleat();
+            else if (a.kind === 'goat' || a.kind === 'goat_kid') this.sound.playGoatBleat();
             else if (a.kind === 'chicken') this.sound.playChickenCluck();
             else if (a.kind === 'horse') this.sound.playHorseNeigh();
             else if (a.kind === 'donkey') this.sound.playGoatBleat();
@@ -1519,17 +1551,23 @@ export class KidsDrivingEngine {
         a.headPivot.rotation.y = Math.sin(elapsed * a.speed * 0.55 + a.phase) * 0.14;
       }
       // Mother-child behavior: wayuu children follow their mothers
-      if (a.kind === 'wayuu_child' && a.motherIndex >= 0 && a.motherIndex < this.world.animatedAnimals.length) {
+      const isGoatKid = a.kind === 'goat_kid';
+      if (
+        (a.kind === 'wayuu_child' || isGoatKid) &&
+        typeof a.motherIndex === 'number' &&
+        a.motherIndex >= 0 &&
+        a.motherIndex < this.world.animatedAnimals.length
+      ) {
         const mother = this.world.animatedAnimals[a.motherIndex];
-        if (mother && mother.kind === 'wayuu_woman') {
-          // Child follows mother with a small offset (1.5 units away)
-          const offset = 1.5;
+        const expectedMotherKind = isGoatKid ? 'goat' : 'wayuu_woman';
+        if (mother && mother.kind === expectedMotherKind) {
+          const offset = isGoatKid ? 1.8 : 1.5;
           const dx = mother.x - a.x;
           const dz = mother.z - a.z;
           const dist = Math.hypot(dx, dz);
           if (dist > 0.5) {
             // Move child towards mother, keeping some distance
-            const moveSpeed = 3.0;
+            const moveSpeed = isGoatKid ? 2.4 : 3.0;
             const targetDist = Math.max(offset, dist);
             const dxNorm = dx / dist;
             const dzNorm = dz / dist;

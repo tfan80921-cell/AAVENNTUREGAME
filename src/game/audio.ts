@@ -1,4 +1,4 @@
-export type VehicleType = 'car' | 'moto';
+export type VehicleType = 'car' | 'moto' | 'donkey';
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -571,7 +571,10 @@ export class SoundEngine {
     this.unlock();
     if (!this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
-    if (vehicle === 'moto') {
+    if (vehicle === 'donkey') {
+      this.playSfxTone(349.23, now, 0.12, 'triangle', 0.18);
+      this.playSfxTone(392, now + 0.08, 0.18, 'triangle', 0.18);
+    } else if (vehicle === 'moto') {
       this.playSfxTone(440, now, 0.1, 'triangle', 0.18);
       this.playSfxTone(659.25, now + 0.07, 0.16, 'triangle', 0.18);
     } else {

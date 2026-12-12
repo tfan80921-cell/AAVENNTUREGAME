@@ -455,7 +455,7 @@ export default function App() {
 
       {/* Top HUD Bar */}
       <header className="pointer-events-none fixed top-0 left-0 right-0 z-10 flex flex-col items-stretch gap-2 p-3 sm:p-4">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-center gap-2 sm:flex-nowrap sm:justify-between">
           {/* Top-Left: Score + Speed + Gear */}
           <div className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-[rgba(241,245,249,0.92)] px-4 py-2.5 shadow-[0_6px_18px_rgba(15,23,42,0.16)] border-2 border-[#EAB308]">
             <div className="flex items-center gap-1.5">
@@ -479,7 +479,7 @@ export default function App() {
           {/* Top-Center: Vehicle Switcher + Track Switcher */}
           <div className="pointer-events-auto flex flex-col items-center gap-1.5">
             <div
-              className="flex items-center gap-2 rounded-2xl bg-[rgba(241,245,249,0.92)] p-1.5 shadow-[0_6px_20px_rgba(15,23,42,0.18)] border-2 border-[#E2E8F0]"
+              className="flex items-center gap-1 rounded-2xl bg-[rgba(241,245,249,0.92)] p-1.5 shadow-[0_6px_20px_rgba(15,23,42,0.18)] border-2 border-[#E2E8F0] sm:gap-2"
               role="group"
               aria-label="Elegir vehículo"
             >
@@ -487,7 +487,7 @@ export default function App() {
                 type="button"
                 onClick={(e) => handleSelectVehicle('car', e)}
                 aria-pressed={vehicle === 'car'}
-                className={`flex items-center gap-2 rounded-xl px-4 sm:px-5 py-2 text-base sm:text-lg font-extrabold whitespace-nowrap transition-transform duration-150 cursor-pointer active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E04343] ${
+                className={`flex items-center gap-1.5 rounded-xl px-2 sm:gap-2 sm:px-5 py-2 text-sm sm:text-lg font-extrabold whitespace-nowrap transition-transform duration-150 cursor-pointer active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E04343] ${
                   vehicle === 'car'
                     ? 'bg-[#E04343] text-white shadow-[0_4px_0_#A62424]'
                     : 'bg-[#E2E8F0] text-[#334155] hover:bg-[#CBD5E1]'
@@ -504,7 +504,7 @@ export default function App() {
                 type="button"
                 onClick={(e) => handleSelectVehicle('moto', e)}
                 aria-pressed={vehicle === 'moto'}
-                className={`flex items-center gap-2 rounded-xl px-4 sm:px-5 py-2 text-base sm:text-lg font-extrabold whitespace-nowrap transition-transform duration-150 cursor-pointer active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0891B2] ${
+                className={`flex items-center gap-1.5 rounded-xl px-2 sm:gap-2 sm:px-5 py-2 text-sm sm:text-lg font-extrabold whitespace-nowrap transition-transform duration-150 cursor-pointer active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0891B2] ${
                   vehicle === 'moto'
                     ? 'bg-[#0891B2] text-white shadow-[0_4px_0_#155E75]'
                     : 'bg-[#E2E8F0] text-[#334155] hover:bg-[#CBD5E1]'
@@ -514,6 +514,23 @@ export default function App() {
                 <span>Moto</span>
                 <span className={`hidden sm:inline text-xs font-bold opacity-80 ${vehicle === 'moto' ? 'text-white' : 'text-[#64748B]'}`}>
                   (2)
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => handleSelectVehicle('donkey', e)}
+                aria-pressed={vehicle === 'donkey'}
+                className={`flex items-center gap-1.5 rounded-xl px-2 sm:gap-2 sm:px-5 py-2 text-sm sm:text-lg font-extrabold whitespace-nowrap transition-transform duration-150 cursor-pointer active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#92400E] ${
+                  vehicle === 'donkey'
+                    ? 'bg-[#92400E] text-white shadow-[0_4px_0_#713F12]'
+                    : 'bg-[#E2E8F0] text-[#334155] hover:bg-[#CBD5E1]'
+                }`}
+              >
+                <span className="text-xl sm:text-2xl leading-none" aria-hidden="true">🫏</span>
+                <span>Burro</span>
+                <span className={`hidden sm:inline text-xs font-bold opacity-80 ${vehicle === 'donkey' ? 'text-white' : 'text-[#64748B]'}`}>
+                  (3)
                 </span>
               </button>
             </div>
